@@ -123,7 +123,7 @@ export class Section {
   }
 
   /** Renders the section template with the given scope and render options. */
-  render(scope: Scope, options: RenderOptions): RenderResult {
+  render(scope: Scope, options: RenderOptions = {}): RenderResult {
     return renderTemplate(this.template, scope, options);
   }
 

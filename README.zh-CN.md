@@ -251,22 +251,37 @@ export default {
 
 > **注意**：scope 中不要包含名为 `$type` 的 key。MdStory 在存档/读档时内部使用 `$type` 标记特殊类型。
 
-## 自定义 Adapter
+## 自定义 Adapter 与 Helper
 
-MdStory 通过可插拔的 adapter 渲染故事。内置的 `markdownAdapter` 与 `htmlAdapter` 已覆盖 CLI 与默认网页输出；当你使用库 API 时，可以通过 `PlayOptions` 传入自定义 `RenderAdapter`，以改变现有 helper 的渲染方式或新增 Handlebars helper。
+渲染拆成两个互不依赖的部分：
+
+- **Adapter**：决定内置控件（`input`、`nav`、`linebreak`）以及周围 Markdown 如何变成输出。通过 `PlayOptions.adapter` 传入 `"markdown"`、`"html"` 或自定义 `RenderAdapter`，默认为 `"markdown"`。
+- **Helper**：额外的 Handlebars helper，通过 `PlayOptions.helpers` 传入。它们只做加法：内置三个 helper 始终由引擎注册，自定义 helper 若与内置同名会被拒绝。
 
 ```ts
-import { fromSource, htmlAdapter, type RenderAdapter, type StoryPrompt } from "@elvishscout/mdstory";
+import { fromSource, type HelperFn, type RenderAdapter, type StoryPrompt } from "@elvishscout/mdstory";
 
 const story = await fromSource(source);
 
-const spoilerAdapter: RenderAdapter = {
-  format: "html",
-  helpers: {
-    ...htmlAdapter.helpers,
-    spoiler({ children }) {
-      return `<span class="spoiler">${children}</span>`;
-    },
+const terminalAdapter: RenderAdapter = {
+  format: "markdown",
+  controls: {
+    input: ({ name, type }) => `[${type}:${name}]`,
+    nav: ({ target, text }) => `[${text} -> ${target ?? "end"}]`,
+    linebreak: (count) => "\n".repeat(count),
+  },
+};
+
+const helpers: Record<string, HelperFn> = {
+  spoiler({ children }) {
+    return { text: `<span class="spoiler">${children ?? ""}</span>`, raw: true };
+  },
+  choice({ args: [target] }, context) {
+    return {
+      text: `<button name="@target" value="${context.escape(target)}">Jump</button>`,
+      raw: true,
+      navs: [{ target: target as string, text: "Jump" }],
+    };
   },
 };
 
@@ -274,16 +289,39 @@ const prompt: StoryPrompt = async (props) => {
   // 渲染 props.text，收集 FormData，返回 { type: "continue", data }
 };
 
-await story.play(prompt, { adapter: spoilerAdapter });
+await story.play(prompt, { adapter: terminalAdapter, helpers });
 ```
 
-每个 helper 都会收到一个 `HelperParam` 对象：
+helper 的签名是 `(param, context) => HelperOutput`，同步执行。
 
-| 属性       | 类型                  | 说明                                                   |
-| ---------- | --------------------- | ------------------------------------------------------ |
-| `args`     | `any[]`               | 模板传入的位置参数（例如 input 类型）。                |
-| `options`  | `Record<string, any>` | 模板传入的命名参数（例如 `name="Alice"`）。            |
-| `children` | `string \| undefined` | block helper 的已修剪块内容；inline 时为 `undefined`。 |
+`param`：
+
+| 属性       | 类型                  | 说明                                                       |
+| ---------- | --------------------- | ---------------------------------------------------------- |
+| `args`     | `any[]`               | 模板传入的位置参数，已求值。                               |
+| `options`  | `Record<string, any>` | 模板传入的命名参数，已求值。                               |
+| `children` | `string \| undefined` | 已按当前上下文渲染并修剪的块内容；行内调用为 `undefined`。 |
+
+`context`：
+
+| 属性     | 类型                                | 说明                                |
+| -------- | ----------------------------------- | ----------------------------------- |
+| `scope`  | `Readonly<Record<string, unknown>>` | 当前 Section 合并后的 scope，只读。 |
+| `format` | `"markdown" \| "html"`              | 当前 adapter 的输出格式。           |
+| `escape` | `(value: unknown) => string`        | 按当前格式转义一个值。              |
+
+`HelperOutput` 可以是字符串（按当前格式转义后插入），也可以是对象：
+
+| 属性     | 类型           | 说明                                        |
+| -------- | -------------- | ------------------------------------------- |
+| `text`   | `string`       | 插入模板的标记或文本。                      |
+| `raw`    | `boolean`      | 为 `true` 时原样插入 `text`，默认 `false`。 |
+| `navs`   | `NavChoice[]`  | 交给 session 的导航选项。                   |
+| `inputs` | `InputField[]` | 交给 session 的输入字段。                   |
+
+贡献的 `navs` 与 `inputs` 在所有 adapter 下都会到达 prompt 与 session；可见的控件仍由 `text` 决定。
+
+helper 不能修改 scope（状态修改属于 hook 或 `{{input}}`），也不能异步：返回 Promise 会渲染成 `[object Promise]`，需要等待的事情得由宿主或 Section hook 预先完成。
 
 在模板中使用自定义 helper 与内置 helper 一样：
 

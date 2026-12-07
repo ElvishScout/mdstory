@@ -224,6 +224,8 @@ Templates use standard Handlebars: an undefined variable renders as empty and co
 | `{{input type name=default}}`  | reader input field                       |
 | `{{linebreak N}}`              | `N` line breaks, one when `N` is omitted |
 
+A host can register extra helpers — the default web page adds `{{embed}}` — but a story cannot define helpers itself.
+
 ### 7.4 Markdown
 
 Rendered Markdown supports attribute syntax (`{.class}`, `{#id}`) and `==highlight==`, and passes inline HTML through.

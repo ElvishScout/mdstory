@@ -73,7 +73,7 @@ templates/default/
 │   ├── components/
 │   │   └── StoryPlayer.svelte  # 场景渲染与交互
 │   ├── lib/
-│   │   ├── adapter.ts      # MdStory 渲染适配器
+│   │   ├── helpers.ts      # 本模板额外的 Handlebars helper
 │   │   └── utils.ts        # HTML 处理工具
 │   ├── types.ts            # 本模板扩展的选项类型
 │   ├── app.css             # Tailwind CSS 与场景样式

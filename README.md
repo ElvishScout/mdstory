@@ -251,22 +251,37 @@ export default {
 
 > **Note**: Do not use `$type` as a key in scope. MdStory reserves `$type` internally for save/load serialization of special types.
 
-## Custom Adapters
+## Custom Adapters and Helpers
 
-MdStory renders stories through a pluggable adapter. The built-in `markdownAdapter` and `htmlAdapter` cover the CLI and default web output, but you can pass a custom `RenderAdapter` through `PlayOptions` when using the library API to change how helpers are rendered or add new Handlebars helpers.
+Rendering is split into two independent pieces:
+
+- **Adapter** — how the built-in controls (`input`, `nav`, `linebreak`) and the surrounding Markdown become output. Pass `"markdown"`, `"html"` or your own `RenderAdapter` through `PlayOptions.adapter`; it defaults to `"markdown"`.
+- **Helpers** — extra Handlebars helpers, passed through `PlayOptions.helpers`. They are purely additive: the engine always registers the built-in three, and a custom helper that shadows one of their names is rejected.
 
 ```ts
-import { fromSource, htmlAdapter, type RenderAdapter, type StoryPrompt } from "@elvishscout/mdstory";
+import { fromSource, type HelperFn, type RenderAdapter, type StoryPrompt } from "@elvishscout/mdstory";
 
 const story = await fromSource(source);
 
-const spoilerAdapter: RenderAdapter = {
-  format: "html",
-  helpers: {
-    ...htmlAdapter.helpers,
-    spoiler({ children }) {
-      return `<span class="spoiler">${children}</span>`;
-    },
+const terminalAdapter: RenderAdapter = {
+  format: "markdown",
+  controls: {
+    input: ({ name, type }) => `[${type}:${name}]`,
+    nav: ({ target, text }) => `[${text} -> ${target ?? "end"}]`,
+    linebreak: (count) => "\n".repeat(count),
+  },
+};
+
+const helpers: Record<string, HelperFn> = {
+  spoiler({ children }) {
+    return { text: `<span class="spoiler">${children ?? ""}</span>`, raw: true };
+  },
+  choice({ args: [target] }, context) {
+    return {
+      text: `<button name="@target" value="${context.escape(target)}">Jump</button>`,
+      raw: true,
+      navs: [{ target: target as string, text: "Jump" }],
+    };
   },
 };
 
@@ -274,18 +289,41 @@ const prompt: StoryPrompt = async (props) => {
   // Render props.text, collect FormData, return { type: "continue", data }
 };
 
-await story.play(prompt, { adapter: spoilerAdapter });
+await story.play(prompt, { adapter: terminalAdapter, helpers });
 ```
 
-Every helper receives a `HelperParam` object:
+A helper is `(param, context) => HelperOutput` and runs synchronously.
 
-| Property   | Type                  | Description                                                      |
-| ---------- | --------------------- | ---------------------------------------------------------------- |
-| `args`     | `any[]`               | Positional arguments from the template (e.g. input type).        |
-| `options`  | `Record<string, any>` | Named arguments from the template hash (e.g. `name="Alice"`).    |
-| `children` | `string \| undefined` | Trimmed block content for block helpers; `undefined` for inline. |
+`param`:
 
-Use custom helpers in templates just like built-ins:
+| Property   | Type                  | Description                                                                           |
+| ---------- | --------------------- | ------------------------------------------------------------------------------------- |
+| `args`     | `any[]`               | Positional arguments from the template, already resolved.                             |
+| `options`  | `Record<string, any>` | Named arguments from the template hash, already resolved.                             |
+| `children` | `string \| undefined` | Block content already rendered with the current context, trimmed; `undefined` inline. |
+
+`context`:
+
+| Property | Type                                | Description                                            |
+| -------- | ----------------------------------- | ------------------------------------------------------ |
+| `scope`  | `Readonly<Record<string, unknown>>` | Merged scope of the Section being rendered. Read-only. |
+| `format` | `"markdown" \| "html"`              | Format of the active adapter.                          |
+| `escape` | `(value: unknown) => string`        | Escapes a value for the active format.                 |
+
+`HelperOutput` is a string — escaped for the active format — or an object:
+
+| Property | Type           | Description                                          |
+| -------- | -------------- | ---------------------------------------------------- |
+| `text`   | `string`       | Markup or text inserted into the template.           |
+| `raw`    | `boolean`      | Insert `text` without escaping. Defaults to `false`. |
+| `navs`   | `NavChoice[]`  | Navigation choices contributed to the session.       |
+| `inputs` | `InputField[]` | Input fields contributed to the session.             |
+
+Contributed `navs` and `inputs` reach the prompt and the session in every adapter; the visible control is still whatever `text` contains.
+
+Helpers cannot change scope — state changes belong in hooks or `{{input}}` — and cannot be asynchronous: a returned promise renders as `[object Promise]`, so anything that has to wait must be prepared by the host or by a section hook.
+
+Use them in templates just like built-ins:
 
 ```markdown
 {{#spoiler}}The butler did it.{{/spoiler}}

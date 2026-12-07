@@ -3,7 +3,85 @@ import { createElementHtml, type HtmlAttrs } from "../utils/html.js";
 /** Type indicator for input fields. */
 export type InputType = "string" | "number" | "boolean";
 
-function createInputHtml({ name, type, value }: { name: string; type: InputType; value: unknown }) {
+/** A reader input field declared by a template. */
+export interface InputField {
+  /** Variable name the submitted value is written to. */
+  name: string;
+  /** How the submitted value is parsed. */
+  type: InputType;
+  /** Initial value shown to the reader. */
+  value: unknown;
+}
+
+/** A navigation choice declared by a template. */
+export interface NavChoice {
+  /** Dot-separated destination path, or `null` to end the story. */
+  target: string | null;
+  /** Visible label. */
+  text: string;
+}
+
+/** Renders the built-in controls of one output format. */
+export interface Controls {
+  /** Renders an input field. */
+  input(field: InputField): string;
+  /** Renders a navigation choice. */
+  nav(choice: NavChoice): string;
+  /** Renders `count` line breaks. */
+  linebreak(count: number): string;
+}
+
+/** Parameters passed to every custom helper. */
+export interface HelperParam {
+  /** Positional arguments supplied by the template, already resolved. */
+  args: any[];
+  /** Named arguments supplied by the template hash, already resolved. */
+  options: Record<string, any>;
+  /** Trimmed block content for block helpers; `undefined` for inline helpers. */
+  children?: string;
+}
+
+/** Read-only rendering context passed to every custom helper. */
+export interface HelperContext {
+  /** Merged scope of the Section being rendered. Read-only: state changes belong in hooks. */
+  scope: Readonly<Record<string, unknown>>;
+  /** Output format of the active adapter. */
+  format: "markdown" | "html";
+  /** Escapes a value for the active format. */
+  escape(value: unknown): string;
+}
+
+/** Value returned by a custom helper. */
+export type HelperOutput =
+  | string
+  | {
+      /** Markup or text inserted into the template. */
+      text: string;
+      /** Insert `text` without escaping. Defaults to `false`. */
+      raw?: boolean;
+      /** Navigation choices contributed by this helper. */
+      navs?: NavChoice[];
+      /** Input fields contributed by this helper. */
+      inputs?: InputField[];
+    };
+
+/**
+ * A custom Handlebars helper.
+ *
+ * Runs synchronously — returning a promise renders as `[object Promise]`.
+ * Anything asynchronous has to be prepared by the host or by a section hook.
+ */
+export type HelperFn = (param: HelperParam, context: HelperContext) => HelperOutput;
+
+/** Presentation layer for one output format. */
+export interface RenderAdapter {
+  /** Whether to convert Markdown to HTML. */
+  format: "markdown" | "html";
+  /** Renders the built-in controls. */
+  controls: Controls;
+}
+
+function createInputHtml({ name, type, value }: InputField) {
   const inputType = type === "boolean" ? "checkbox" : "text";
   const inputAttrs: HtmlAttrs = {
     name,
@@ -16,70 +94,27 @@ function createInputHtml({ name, type, value }: { name: string; type: InputType;
   return createElementHtml("input", inputAttrs);
 }
 
-function createSubmitButtonHtml({ target, children }: { target: string; children: string }) {
+function createSubmitButtonHtml({ target, text }: NavChoice) {
   const buttonAttrs: HtmlAttrs = {
     name: "@target",
     type: "submit",
-    value: target,
+    value: target ?? "",
   };
-  return createElementHtml("button", buttonAttrs, children);
-}
-
-/** Parameters passed to every adapter helper registered with Handlebars. */
-export interface HelperParam {
-  /** Positional arguments supplied by the template (e.g. the input type). */
-  args: any[];
-  /** Named arguments (hash) supplied by the template (e.g. `{ name: value }`). */
-  options: Record<string, any>;
-  /** Trimmed block content for block helpers; undefined for inline helpers. */
-  children?: string;
-}
-
-/** Built-in helpers every adapter must provide. */
-export interface BuiltinHelpers {
-  /**
-   * Render an input placeholder.
-   * Expected `args[0]` is the input type (defaults to `"string"`);
-   * `options` should contain a single `{ name: value }` pair.
-   */
-  input(param: HelperParam): string;
-
-  /**
-   * Render a navigation/submit control.
-   * Expected `args[0]` is the navigation target;
-   * `children` is the visible label text for block usage.
-   */
-  nav(param: HelperParam): string;
-
-  /** Render line breaks. Expected `args[0]` is the number of breaks (defaults to 1). */
-  linebreak(param: HelperParam): string;
-}
-
-/** Custom render adapter for generating output in different formats. */
-export interface RenderAdapter {
-  /** Whether to convert Markdown to HTML */
-  format: "markdown" | "html";
-  /** Built-in and custom Handlebars helpers used during rendering. */
-  helpers: BuiltinHelpers & Record<string, (param: HelperParam) => string>;
+  return createElementHtml("button", buttonAttrs, text);
 }
 
 /** Adapter that renders plain Markdown with underlined text placeholders. */
 export const markdownAdapter: RenderAdapter = {
   format: "markdown",
-  helpers: {
-    input({ args: [type], options }) {
-      const option = Object.entries(options)[0];
-      if (!option) {
-        return "";
-      }
-      const [name] = option;
+  controls: {
+    input({ name, type }) {
       return type === "boolean" ? `<u>[? ${name}]</u>` : `<u>[> ${name}]</u>`;
     },
-    nav({ children }) {
-      return `<u>[@ ${children ?? ""}]</u>`;
+    nav({ text }) {
+      return `<u>[@ ${text}]</u>`;
     },
-    linebreak({ args: [n] }) {
-      return "<br>".repeat(n ?? 1);
+    linebreak(count) {
+      return "<br>".repeat(count);
     },
   },
 };
@@ -87,20 +122,11 @@ export const markdownAdapter: RenderAdapter = {
 /** Adapter that renders HTML form controls (`<input>`, `<button>`). */
 export const htmlAdapter: RenderAdapter = {
   format: "html",
-  helpers: {
-    input({ args: [type], options }) {
-      const option = Object.entries(options)[0];
-      if (!option) {
-        return "";
-      }
-      const [name, value] = option;
-      return createInputHtml({ name, type: type ?? "string", value });
-    },
-    nav({ args: [target], children }) {
-      return createSubmitButtonHtml({ target: target ?? "", children: children ?? "" });
-    },
-    linebreak({ args: [n] }) {
-      return "<br>".repeat(n ?? 1);
+  controls: {
+    input: (field) => createInputHtml(field),
+    nav: (choice) => createSubmitButtonHtml(choice),
+    linebreak(count) {
+      return "<br>".repeat(count);
     },
   },
 };
