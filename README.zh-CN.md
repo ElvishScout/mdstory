@@ -329,6 +329,38 @@ helper 不能修改 scope（状态修改属于 hook 或 `{{input}}`），也不�
 {{#spoiler}}凶手是管家。{{/spoiler}}
 ```
 
+### 故事内定义 helper
+
+故事可以在 Section 的 `<script>` 里声明自己的 helper。它们在解析时注册，因此在所有宿主下都可用——CLI、构建出的网页以及任何自定义 prompt。
+
+```markdown
+---
+title: My Story
+---
+
+# My Story
+
+<script>
+export default {
+  data() {
+    return { gold: 10 };
+  },
+  helpers: {
+    coins({ args: [amount] }) {
+      return `${amount} gold coin${amount === 1 ? "" : "s"}`;
+    },
+  },
+};
+</script>
+
+You carry {{coins gold}}.
+```
+
+- helper 的作用域与变量一致：Section 能看到自己与祖先声明的 helper，同名时自己的遮蔽祖先的；祖先与兄弟 Section 看不到。
+- `input`、`nav`、`linebreak` 为保留名。
+- 契约与宿主 helper 相同：同步，签名为 `(param, context) => HelperOutput`。
+- 故事内的 helper 优先于宿主的同名 helper；宿主 helper 只补齐故事没有声明的名字。
+
 ## 更多资源
 
 - [Examples](./examples/) — 完整故事示例

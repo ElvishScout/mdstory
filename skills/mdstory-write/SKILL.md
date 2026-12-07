@@ -45,6 +45,7 @@ MdStory 用 Markdown + Handlebars 写互动小说：标题层级构成 Section �
 | 状态分层     | 需要跨多次进入保留的变量放在祖先层，不放在每次进入都会清空的子 Section 的 `data()` 里 |
 | 变量一致     | 同一变量名全篇类型与语义一致，命名风格统一                                            |
 | 保留名       | 没有变量名为 `$type`                                                                  |
+| 故事 helper  | `helpers` 不使用 `input`、`nav`、`linebreak`；返回字符串或 `{ text, raw?, navs?, inputs? }`；只在声明它的 Section 及其后代中使用 |
 | 类名唯一     | HTML 输出下所有 Section 的 `<style>` 作用于整页，类名全篇不重复                       |
 | include 完整 | 主入口的 `!include` 覆盖全部文件，递归链路完整                                        |
 

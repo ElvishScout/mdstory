@@ -1,6 +1,7 @@
 import { z } from "zod";
 import mime from "mime/lite";
 
+import type { HelperFn } from "./adapter.js";
 import type { SectionHooks } from "./section.js";
 
 export const ScopeSchema = z.record(z.any());
@@ -26,10 +27,16 @@ export const MetadataSchema = z.object({
   assets: AssetsSchema.optional(),
 });
 
-export const SectionHooksSchema = z
-  .object({
-    data: z.function(),
-    onEnter: z.function(),
-    onLeave: z.function(),
-  })
-  .partial() as z.ZodType<SectionHooks>;
+const hookShape = {
+  data: z.function(),
+  onEnter: z.function(),
+  onLeave: z.function(),
+};
+
+export const SectionHooksSchema = z.object(hookShape).partial() as z.ZodType<SectionHooks>;
+
+/** Custom helpers exported by a section script. */
+export const StoryHelpersSchema = z.record(z.function()) as z.ZodType<Record<string, HelperFn>>;
+
+/** Section script: hooks plus optional custom helpers. */
+export const SectionScriptSchema = z.object({ ...hookShape, helpers: StoryHelpersSchema }).partial();

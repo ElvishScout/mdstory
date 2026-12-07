@@ -329,6 +329,38 @@ Use them in templates just like built-ins:
 {{#spoiler}}The butler did it.{{/spoiler}}
 ```
 
+### Story-defined helpers
+
+A story declares its own helpers from a section `<script>`. They are registered when the story is parsed, so they work in every host — the CLI, the built page and any custom prompt.
+
+```markdown
+---
+title: My Story
+---
+
+# My Story
+
+<script>
+export default {
+  data() {
+    return { gold: 10 };
+  },
+  helpers: {
+    coins({ args: [amount] }) {
+      return `${amount} gold coin${amount === 1 ? "" : "s"}`;
+    },
+  },
+};
+</script>
+
+You carry {{coins gold}}.
+```
+
+- Helpers are scoped like variables: a section sees its own helpers and those of its ancestors, and its own shadow an ancestor's helper of the same name. Ancestors and siblings do not see them.
+- `input`, `nav` and `linebreak` are reserved.
+- The contract is the same as for host helpers: synchronous, `(param, context) => HelperOutput`.
+- A story helper takes precedence over a host helper of the same name; host helpers fill in the names a story does not declare.
+
 ## More Resources
 
 - [Examples](./examples/) — full working stories

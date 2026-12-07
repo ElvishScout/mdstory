@@ -81,6 +81,18 @@ export interface RenderAdapter {
   controls: Controls;
 }
 
+/** Names reserved for the built-in control helpers. */
+export const BUILTIN_HELPER_NAMES: readonly string[] = ["input", "nav", "linebreak"];
+
+/** Throws when a custom helper map shadows one of the built-in control helpers. */
+export function assertHelperNames(helpers: Record<string, unknown> | undefined): void {
+  for (const name of Object.keys(helpers ?? {})) {
+    if (BUILTIN_HELPER_NAMES.includes(name)) {
+      throw new Error(`Custom helper name is reserved by MdStory: ${name}`);
+    }
+  }
+}
+
 function createInputHtml({ name, type, value }: InputField) {
   const inputType = type === "boolean" ? "checkbox" : "text";
   const inputAttrs: HtmlAttrs = {

@@ -88,6 +88,22 @@ export default {
 
 Several `<script>` blocks in one Section are merged, and a later block overrides a hook of the same name. Scripts run as standalone modules when the story is parsed, so they cannot import other files by relative path, and a script that fails to load fails the parse.
 
+A `<script>` block may also export `helpers`: Handlebars helpers used by this Section's template and by every descendant Section.
+
+```markdown
+<script>
+export default {
+  helpers: {
+    coins({ args: [amount] }) {
+      return `${amount} gold coin${amount === 1 ? "" : "s"}`;
+    },
+  },
+};
+</script>
+```
+
+Helpers are scoped like variables: a Section sees its own helpers and those of its ancestors, and its own shadow an ancestor's helper of the same name. Ancestors and siblings do not see them. `input`, `nav` and `linebreak` are reserved. A helper is synchronous and returns a string or `{ text, raw?, navs?, inputs? }`; `text` is escaped for the output format unless `raw` is `true`. A story helper also shadows a host helper of the same name.
+
 ## 3. Scope
 
 ### 3.1 Layers, reads and writes
@@ -224,7 +240,7 @@ Templates use standard Handlebars: an undefined variable renders as empty and co
 | `{{input type name=default}}`  | reader input field                       |
 | `{{linebreak N}}`              | `N` line breaks, one when `N` is omitted |
 
-A host can register extra helpers — the default web page adds `{{embed}}` — but a story cannot define helpers itself.
+A host can register extra helpers — the default web page adds `{{embed}}` — and a story can declare its own in a `<script>` block (§2.3).
 
 ### 7.4 Markdown
 

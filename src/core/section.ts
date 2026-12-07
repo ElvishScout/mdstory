@@ -1,4 +1,5 @@
 import type { Env, Scope } from "./definitions.js";
+import type { HelperFn } from "./adapter.js";
 import { renderTemplate } from "./renderer.js";
 import type { RenderOptions, RenderResult } from "./renderer.js";
 import type { ParsedSection } from "./parser.js";
@@ -66,6 +67,8 @@ export interface SectionInit {
   stylesheets?: string[];
   /** Lifecycle hooks for this section. */
   hooks?: SectionHooks;
+  /** Custom helpers declared by this section's script; visible to this section and its descendants. */
+  helpers?: Record<string, HelperFn>;
   /** Nested child sections. */
   children: Section[];
 }
@@ -82,17 +85,20 @@ export class Section {
   stylesheets: string[];
   /** Lifecycle hooks for this section. */
   hooks: SectionHooks;
+  /** Custom helpers declared by this section's script; visible to this section and its descendants. */
+  helpers: Record<string, HelperFn>;
   /** Nested child sections. */
   children: Section[];
   /** Parent section, or `null` for the root. */
   parent: Section | null;
 
-  constructor({ id, title, template, stylesheets, hooks, children }: SectionInit, parent?: Section | null) {
+  constructor({ id, title, template, stylesheets, hooks, helpers, children }: SectionInit, parent?: Section | null) {
     this.id = id;
     this.title = title ?? "";
     this.template = template ?? "";
     this.stylesheets = stylesheets ?? [];
     this.hooks = hooks ?? {};
+    this.helpers = helpers ?? {};
     this.children = children;
     this.parent = parent ?? null;
 
@@ -106,9 +112,10 @@ export class Section {
   static async fromParsed(parsed: ParsedSection, parentPath?: string[]): Promise<Section> {
     // Root scripts use no sectionPath so module IDs match parser validation,
     // avoiding double execution via ES module cache dedup.
-    const hooks = parentPath
+    const merged = parentPath
       ? await mergeScripts(parsed.scripts, [...parentPath, parsed.id])
       : await mergeScripts(parsed.scripts);
+    const { helpers, ...hooks } = merged as SectionHooks & { helpers?: Record<string, HelperFn> };
     const children = await Promise.all(
       parsed.children.map((child) => Section.fromParsed(child, parentPath ? [...parentPath, parsed.id] : [parsed.id])),
     );
@@ -118,13 +125,34 @@ export class Section {
       template: parsed.template,
       stylesheets: parsed.stylesheets,
       hooks,
+      helpers,
       children,
     });
   }
 
+  /**
+   * Helpers visible to this section: its own and those of its ancestors, with
+   * the nearest declaration winning. They also shadow host helpers passed
+   * through {@link RenderOptions.helpers}.
+   */
+  private visibleHelpers(): Record<string, HelperFn> {
+    const chain: Section[] = [];
+    for (let current: Section | null = this; current; current = current.parent) {
+      chain.unshift(current);
+    }
+    const helpers: Record<string, HelperFn> = {};
+    for (const section of chain) {
+      Object.assign(helpers, section.helpers);
+    }
+    return helpers;
+  }
+
   /** Renders the section template with the given scope and render options. */
   render(scope: Scope, options: RenderOptions = {}): RenderResult {
-    return renderTemplate(this.template, scope, options);
+    return renderTemplate(this.template, scope, {
+      ...options,
+      helpers: { ...options.helpers, ...this.visibleHelpers() },
+    });
   }
 
   /** Find a direct child by id. */

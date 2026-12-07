@@ -3,7 +3,8 @@ import MarkdownIt from "markdown-it";
 import pluginFrontMatter from "markdown-it-front-matter";
 import pluginAttrs from "markdown-it-attrs";
 
-import { MetadataSchema, SectionHooksSchema } from "./schema.js";
+import { MetadataSchema, SectionScriptSchema } from "./schema.js";
+import { assertHelperNames } from "./adapter.js";
 import type { Metadata } from "./definitions.js";
 import { loadSource, mergeScripts, normalizePath, StableIdGenerator } from "../utils/index.js";
 
@@ -97,7 +98,9 @@ async function resolveParseOptions(options?: Partial<ParseStoryOptions>): Promis
 async function validateScripts(section: ParsedSection, parentPath?: string[]): Promise<void> {
   const path = parentPath ? [...parentPath, section.id] : undefined;
   if (section.scripts.length) {
-    SectionHooksSchema.parse(await mergeScripts(section.scripts, path));
+    const merged = await mergeScripts(section.scripts, path);
+    SectionScriptSchema.parse(merged);
+    assertHelperNames(merged.helpers);
   }
   for (const child of section.children) {
     await validateScripts(child, parentPath ? [...parentPath, section.id] : [section.id]);

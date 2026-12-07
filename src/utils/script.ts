@@ -26,5 +26,10 @@ export async function mergeScripts(scripts: string[], sectionPath?: string[]) {
       return await importScriptModule(script, moduleId);
     }),
   );
-  return Object.assign({}, ...modules);
+  const merged = Object.assign({}, ...modules);
+  // `helpers` maps from several blocks are combined instead of replaced.
+  if (modules.some((module) => module.helpers)) {
+    merged.helpers = Object.assign({}, ...modules.map((module) => module.helpers));
+  }
+  return merged;
 }

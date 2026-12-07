@@ -6,6 +6,7 @@ import pluginMark from "markdown-it-mark";
 
 import type { Scope } from "./definitions.js";
 import {
+  assertHelperNames,
   htmlAdapter,
   markdownAdapter,
   type HelperContext,
@@ -17,9 +18,6 @@ import {
   type NavChoice,
   type RenderAdapter,
 } from "./adapter.js";
-
-/** Names reserved for the built-in control helpers. */
-const BUILTIN_HELPERS: readonly string[] = ["input", "nav", "linebreak"];
 
 /** Rendering options. */
 export interface RenderOptions {
@@ -121,10 +119,8 @@ function customHelpers(
   navs: NavChoice[],
 ): HelperDeclareSpec {
   const spec: HelperDeclareSpec = {};
+  assertHelperNames(helpers);
   for (const [name, fn] of Object.entries(helpers ?? {})) {
-    if (BUILTIN_HELPERS.includes(name)) {
-      throw new Error(`Custom helper name is reserved by MdStory: ${name}`);
-    }
     spec[name] = function (...rawArgs: unknown[]) {
       const param = readParam(rawArgs, this);
       return new Handlebars.SafeString(applyOutput(fn(param, context), context, inputs, navs));
