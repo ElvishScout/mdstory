@@ -1,103 +1,70 @@
 # MdStory Writing Guide
 
-This guide is for MdStory authors. It explains how to structure a `.md` story, how to manage state and navigation, and common pitfalls.
+MdStory is an interactive fiction format. A story is a Markdown document: headings form a tree of Sections, the body of each Section is a Handlebars template, and `<script>` blocks export lifecycle hooks that read and write variables.
 
-## 1. Core Concepts
+## 1. Model
 
-An MdStory story is a single Markdown file. Three core concepts drive the story:
+| Concept     | Definition                                                                                                                                                                   |
+| ----------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Section     | A node of the story tree. The file is the root Section; every heading (`#` … `######`) adds a child Section. Nesting follows heading depth relative to the previous heading. |
+| Template    | The Markdown a Section renders: from its own heading line to its first child heading, or to the next heading of the same or shallower depth.                                 |
+| Scope layer | The variables owned by one Section. The layers from the root to the current Section form a chain.                                                                            |
+| Hook        | `data`, `onEnter` or `onLeave`, exported from a Section's `<script>` block.                                                                                                  |
 
-- **Section**: the structural unit of a story. The file itself is the root Section; `#` / `##` / `###` headings produce nested child Sections by level. Each Section contains a **template** (the Markdown content between its heading and the next sibling or child heading), which renders the scene.
-- **Scope**: the variable storage space. Each Section has one scope layer; multiple layers cascade along the path, forming the read and write rules.
-- **Hook**: JavaScript functions exported from a Section's `<script>` tag, used to initialize state and trigger side effects.
+`<script>`, `<style>` and frontmatter lines are removed from templates. A heading without text (`## {#id}`) is excluded from its own template.
 
-We recommend organizing your story into a clear hierarchy:
+Reaching a Section means walking down from the root: every Section on the path is initialized and rendered in turn, and each of them may offer `{{#nav}}` choices that redirect the reader before the deeper Sections are reached.
 
-```markdown
-# Chapter One
-
-## Forest {#forest}
-
-### Entrance {#entrance}
-
-Scene text...
-```
-
-## 2. Document Structure
+## 2. Document layout
 
 ### 2.1 Frontmatter
 
-The YAML block at the top of the file sets metadata and the initial scope of the root Section:
+A YAML block at the top of a file sets metadata:
 
 ```yaml
 ---
 title: My Story
+author: A. Writer
+email: writer@example.com
 scope:
   name: Traveler
   flags: {}
+assets:
+  map: "https://example.com/map.png"
 ---
 ```
 
-- `title`: the story title.
-- `scope`: initial variables of the root Section, a good place for global state.
-- `assets`: declares images, audio, and other resources, referenced in templates via `{key.url}`.
+| Field    | Purpose                                  |
+| -------- | ---------------------------------------- |
+| `title`  | Story title.                             |
+| `author` | Author name.                             |
+| `email`  | Author contact.                          |
+| `scope`  | Initial variables of the root Section.   |
+| `assets` | Named resources referenced by templates. |
 
-### 2.2 Section Hierarchy
+Frontmatter blocks in included files merge into the same metadata; a later block overrides an earlier key.
 
-| Heading | Level | Relation            |
-| ------- | ----- | ------------------- |
-| File    | Root  | The entire document |
-| `#`     | 1     | Child of the root   |
-| `##`    | 2     | Child of `#`        |
-| `###`   | 3     | Child of `##`       |
-| `####+` | 4+    | And so on           |
+### 2.2 Headings and ids
 
-**We recommend giving every Section an explicit id**, e.g. `{#forest}`. Heading text may change; ids should stay stable, or navigation will break. Ids must be unique among siblings, but may repeat under different parents.
+| Heading | Depth | Parent               |
+| ------- | ----- | -------------------- |
+| File    | root  | —                    |
+| `#`     | 1     | root Section         |
+| `##`    | 2     | nearest `#` Section  |
+| `###`   | 3     | nearest `##` Section |
+| `####`+ | 4–6   | and so on            |
 
-The content between a Section's heading and its first child heading is that Section's **template**.
+A heading may carry an explicit id: `## Forest {#forest}`. Without one, the heading text becomes the id. A heading with neither text nor id receives a generated id.
 
-## 3. Scope and State
+- Ids must not contain `.`; a title containing `.` needs an explicit id.
+- Two siblings with the same id fail the parse. The same id under different parents is allowed.
+- Give every Section that is a navigation target an explicit id, so that renaming the heading does not break navigation.
 
-### 3.1 Scope Layers
+### 2.3 Script and style blocks
 
-Each Section owns one scope layer. The scopes from the root down to the current Section form a chain:
+`<script>` and `<style>` are standalone blocks with no attributes. Both belong to the Section whose template range contains them.
 
-```
-root scope → chapter scope → section scope
-```
-
-Inside hooks, the layered scope is bound as `this`. When reading `this.key`, the engine searches upward from the current Section and returns the first existing value.
-
-When writing `this.key = value`, it also searches upward: if some layer already owns the key, that layer is modified; otherwise the value is written to the current Section's own layer.
-
-```js
-// root scope already has flags: {}
-this.flags.started = true; // modifies root scope
-this.localCount = 1; // written to the current Section's scope
-```
-
-### 3.2 Scope Write Rules
-
-| Operation                     | Key exists in an ancestor                   | Key does not exist       |
-| ----------------------------- | ------------------------------------------- | ------------------------ |
-| `this.key = value`            | Modifies the ancestor                       | Written to current layer |
-| `{{input}}` submits `key`     | Modifies the ancestor                       | Written to current layer |
-| `data()` returns `{ key: v }` | Written to current layer (shadows ancestor) | Written to current layer |
-
-Note that `data()` behaves differently from writing `this` directly: `data()`'s return value is always merged into the **current Section's scope**, even if an ancestor already defines the same key.
-
-### 3.3 The Three Hooks
-
-A Section's `<script>` may export three hooks:
-
-| Hook      | When it runs                                         | Purpose                                              |
-| --------- | ---------------------------------------------------- | ---------------------------------------------------- |
-| `data`    | Every time the Section is entered, after scope reset | Initialize the Section's variables                   |
-| `onEnter` | After `data()` completes                             | Side effects and state updates on entering the scene |
-| `onLeave` | When leaving the Section or when the story ends      | Settle state, branch based on the target             |
-
-Every time a Section is entered, its scope is cleared, then `data()` → `onEnter()` runs again. If you leave and come back, previous local state is not preserved. State that must persist across multiple entries should live in an ancestor Section or the root scope.
-
-Hooks run with the Section's layered scope bound as `this`, and receive a single parameter object: `{ scope, env }` for `data`/`onEnter`, `{ scope, target, env }` for `onLeave`. `scope` is the same object as `this`, kept for compatibility — arrow functions can't receive the `this` binding, but can destructure `scope` from the parameter instead. `env` holds host-provided objects shared by all hooks during a play loop; it is re-supplied by the host on every play and is NOT included in save/load — never store story state in `env`; use scope variables instead. `target` is the dot-separated navigation destination, or `null` when the story ends.
+A `<script>` block is an ES module whose default export holds the hooks:
 
 ```markdown
 ## Dungeon {#dungeon}
@@ -108,7 +75,7 @@ export default {
     return { difficulty: 3 };
   },
   onEnter() {
-    this.flags.entered = true;  // modifies flags in root scope
+    this.flags.entered = true;
   },
   onLeave({ target }) {
     if (target === "dungeon.exit") {
@@ -119,43 +86,96 @@ export default {
 </script>
 ```
 
-## 4. Navigation
+Several `<script>` blocks in one Section are merged, and a later block overrides a hook of the same name. Scripts run as standalone modules when the story is parsed, so they cannot import other files by relative path, and a script that fails to load fails the parse.
 
-### 4.1 Explicit Navigation
+## 3. Scope
 
-Use `{{#nav target}}label{{/nav}}`:
+### 3.1 Layers, reads and writes
+
+Hooks see the layered scope as `this` and as the `scope` parameter — the same object.
+
+| Operation              | Key owned by an ancestor layer | Key not owned by any layer    |
+| ---------------------- | ------------------------------ | ----------------------------- |
+| read `this.key`        | nearest owning layer           | `undefined`                   |
+| `this.key = value`     | writes to the owning layer     | writes to the current layer   |
+| `delete this.key`      | deletes from the owning layer  | no effect                     |
+| `{{input}}` submission | writes to the owning layer     | writes to the current layer   |
+| `data()` return value  | merged into the current layer  | merged into the current layer |
+
+A key returned by `data()` therefore shadows an ancestor key for the rest of the Section's stay, and later `this.key = value` in that Section updates the local layer.
+
+Nested objects are read through the chain before they are written: initialize an object such as `flags` in the frontmatter `scope` or in an ancestor's `data()` before a descendant assigns a property to it.
+
+```js
+// root scope holds flags: {}
+this.flags.started = true; // updates flags in the root layer
+this.localCount = 1; // creates localCount in the current layer
+```
+
+### 3.2 Reset on entry
+
+The root layer comes from the frontmatter `scope`, is never cleared, and receives the root Section's `data()` return value on entry.
+
+Every other Section's layer is cleared each time the Section is entered, before `data()` runs. Variables that must survive repeated entries belong in an ancestor layer.
+
+### 3.3 Serialization
+
+Saving a session stores every layer and the current position. Layer values are serialized to JSON: `Date`, `Map`, `Set`, `RegExp`, `BigInt`, `URL`, `undefined` and non-finite numbers are restored on load, functions are dropped. `$type` is reserved by the serializer and must not be used as a variable name. `env` is not saved.
+
+## 4. Hooks
+
+| Hook      | Parameter                | Runs                                                 |
+| --------- | ------------------------ | ---------------------------------------------------- |
+| `data`    | `{ scope, env }`         | on every entry, after the Section's layer is cleared |
+| `onEnter` | `{ scope, env }`         | on every entry, after `data()`                       |
+| `onLeave` | `{ scope, target, env }` | when the Section is left, including at story end     |
+
+- `data()` returns the variables of the Section's own layer and reads ancestors through `this`; state changes belong in `onEnter()` and `onLeave()`.
+- `onEnter()` applies the state changes of the current visit.
+- `onLeave()` settles state. `target` is the resolved destination as a dot-separated path from the first heading below the root, or `null` when the story ends.
+- Hooks may be `async`.
+- Functions declared with `function` or method shorthand can use `this`; arrow functions use the `scope` parameter.
+- `env` holds host-provided objects shared by all hooks for one play loop. Story state goes into scope variables.
+
+## 5. Navigation
+
+### 5.1 The nav helper
 
 ```markdown
-{{#nav "path"}}A sibling's child{{/nav}}
+{{#nav "path"}}A sibling of the current Section{{/nav}}
 {{#nav "forest.path"}}A multi-segment path{{/nav}}
 {{#nav null}}End the story{{/nav}}
 ```
 
-Multi-segment paths resolve in this order:
+### 5.2 Target resolution
 
-1. Absolute path from the root.
-2. Path relative to the current Section.
-3. Search upward along the ancestors.
+| Target                  | Resolution                                                                                                     |
+| ----------------------- | -------------------------------------------------------------------------------------------------------------- |
+| `"a.b"` (multi-segment) | absolute from the root, then relative to the current Section, then relative to each ancestor                   |
+| `"b"` (single segment)  | a child of the current Section, then a sibling, then the first match in a depth-first search of the whole tree |
+| `null` or `""`          | the story ends                                                                                                 |
+| omitted                 | the story ends                                                                                                 |
 
-For cross-branch jumps, prefer writing the full path. To end the story, use `null` or `""`.
+A target that resolves nowhere throws when the reader picks it. The single-segment search takes the first match in document order, so write the full path for jumps across branches.
 
-### 4.2 Implicit Navigation
+### 5.3 Auto-advance
 
-- **Auto-advance without nav**: if a Section's template contains no clickable `{{#nav}}`, the engine automatically advances to the next Section in depth-first order; the story ends after the last Section.
-- **Re-entering the current Section**: if the navigation target resolves to the current Section, the engine first runs `onLeave` back to the parent, then re-enters the current Section. This effectively "refreshes" the scene — the scope is reset.
+A rendered Section without `{{#nav}}` gives the reader no choice. Once its inputs are submitted — immediately when it has none — the engine moves to the next Section in depth-first order: the first child, otherwise the next sibling, otherwise the next Section after an ancestor. After the last Section the story ends.
 
-### 4.3 Lifecycle During Jumps
+### 5.4 Enter and leave order
 
-**Same-branch jump** (`a.b.c` → `a.b.d`): the shared prefixes `a` and `a.b` are not re-entered; only the new `a.b.d` is entered.
+Entering walks from the deepest Section shared with the current position down to the target, one Section per step. Each entered Section clears its own layer, runs `data()` and `onEnter()`, renders, and collects the reader's choice.
 
-**Cross-branch jump** (`a.b.c` → `x.y.z`):
+Leaving walks from the current Section up to the deepest Section shared with the target, firing `onLeave` in that order.
 
-1. Leaving the old path: `onLeave` fires inside-out (`a.b.c` → `a.b` → `a`).
-2. Entering the new path: `onEnter` fires outside-in (`x` → `x.y` → `x.y.z`).
+| Jump                         | Leave                     | Enter               |
+| ---------------------------- | ------------------------- | ------------------- |
+| `a.b.c` → `a.b.d`            | `a.b.c`                   | `a.b.d`             |
+| `a.b.c` → `x.y.z`            | `a.b.c`, `a.b`, `a`       | `x`, `x.y`, `x.y.z` |
+| `a.b.c` → `a.b.c` (re-enter) | `a.b.c`                   | `a.b.c`             |
+| `a.b.c` → `null` (story end) | `a.b.c`, `a.b`, `a`, root | —                   |
 
-## 5. Input
-
-`{{input}}` declares a reader input field. When leaving a Section, all inputs are submitted together with the chosen `{{#nav}}`.
+## 6. Input
 
 ```markdown
 {{input "string" name="Traveler"}}
@@ -163,35 +183,21 @@ For cross-branch jumps, prefer writing the full path. To end the story, use `nul
 {{input "boolean" brave=false}}
 ```
 
-Input values follow the same write rules as `this.key = value`: the nearest scope layer owning the key is modified; if none exists, the value is written to the current layer.
+The positional argument is the type: `string` (the default), `number` or `boolean`. A single `name=default` pair names the variable and its initial value; further pairs are ignored.
 
-Submission order:
+Inputs are submitted when the reader leaves the Section, written by the same rule as `this.key = value`, and only then does `onLeave` run — so `onLeave` reads the submitted values. A submitted string keeps its text, a number is parsed with `Number()` and becomes `null` when empty, and a boolean is `true` only when checked.
 
-1. The reader fills in all `input`s.
-2. The reader picks a `nav`.
-3. The runtime writes the inputs into the corresponding scope layers.
-4. The current Section's `onLeave` runs.
-5. Moving up the path, ancestor Sections' `onLeave` hooks run in order.
+## 7. Template syntax
 
-So `onLeave()` can read the latest inputs directly.
-
-## 6. Template Syntax
-
-MdStory uses Handlebars as its template engine.
-
-### 6.1 Variable Interpolation
+### 7.1 Interpolation
 
 ```markdown
-Hello, {{name}}. You currently have {{gold}} gold coins.
+Hello, {{name}}. You have {{gold}} gold coins.
 ```
 
-Triple braces output raw HTML — use them only when you need to render HTML tags. Be aware that reader-supplied content may carry XSS risks.
+HTML output escapes `{{value}}`; `{{{value}}}` inserts raw HTML. Reader input reaches the page through these variables, so raw insertion of reader-provided values is a script-injection risk. Terminal output does not escape.
 
-```markdown
-{{{richDescription}}}
-```
-
-### 6.2 Conditionals and Loops
+### 7.2 Conditionals and loops
 
 ```markdown
 {{#if hasKey}}
@@ -202,24 +208,27 @@ You pick the lock.
 The door is locked tight.
 {{/if}}
 
-In your backpack:
 {{#each inventory}}
 
 - {{this}}
   {{/each}}
 ```
 
-### 6.3 MdStory Built-in Helpers
+Templates use standard Handlebars: an undefined variable renders as empty and counts as falsy.
 
-| Helper                         | Purpose              |
-| ------------------------------ | -------------------- |
-| `{{#nav target}}label{{/nav}}` | Navigation link      |
-| `{{input type name=default}}`  | Reader input field   |
-| `{{linebreak N}}`              | Insert N blank lines |
+### 7.3 Built-in helpers
 
-## 7. Include
+| Helper                         | Purpose                                  |
+| ------------------------------ | ---------------------------------------- |
+| `{{#nav target}}label{{/nav}}` | navigation choice                        |
+| `{{input type name=default}}`  | reader input field                       |
+| `{{linebreak N}}`              | `N` line breaks, one when `N` is omitted |
 
-Use `!include("target")` to insert another Markdown file at the current location:
+### 7.4 Markdown
+
+Rendered Markdown supports attribute syntax (`{.class}`, `{#id}`) and `==highlight==`, and passes inline HTML through.
+
+## 8. Include
 
 ```markdown
 !include("./chapters/intro.md")
@@ -227,13 +236,13 @@ Use `!include("target")` to insert another Markdown file at the current location
 !include("https://example.com/stories/ending.md")
 ```
 
-An `!include` inside an included file resolves relative to the included file's location, not the outermost main file.
+An `!include` occupies a whole line and takes a quoted path. The path is resolved against the file or URL that contains it, and `http(s)` targets are fetched. A cycle throws.
 
-## 8. Assets and Styles
+Included text is spliced in before parsing, so heading levels in the included file determine nesting relative to the surrounding headings.
 
-### 8.1 Assets
+## 9. Assets and styles
 
-Declare them in the frontmatter:
+### 9.1 Assets
 
 ```yaml
 assets:
@@ -241,18 +250,9 @@ assets:
   bgm: { url: "https://example.com/audio.mp3", mime: "audio/mpeg" }
 ```
 
-Reference them in templates:
+A plain string infers its MIME type from the file extension. Assets exist in the render scope only: templates read `{{map.url}}` and `{{map.mime}}`, hooks do not see them, and a scope variable of the same name takes precedence.
 
-```markdown
-![]({map.url})
-{{bgm.url}}
-```
-
-When defined as a plain string, the MIME type is detected automatically from the file extension.
-
-### 8.2 Styles
-
-A `<style>` tag belongs to its Section and applies to that Section's template scope:
+### 9.2 Styles
 
 ```html
 <style>
@@ -262,31 +262,21 @@ A `<style>` tag belongs to its Section and applies to that Section's template sc
 </style>
 ```
 
-## 9. Common Anti-patterns
+The default HTML page applies the `<style>` blocks of every Section to the whole page, so class names are unique across the story. Terminal play ignores styles.
 
-### 9.1 Relying on Heading Text as the Id
+## 10. Conventions
 
-If you don't write an explicit `{#id}`, the heading text is used as the id. Change the heading and navigation may break. Always write explicit ids.
+- Ids are short, stable and ASCII.
+- One variable name denotes one thing, in one naming style, across the whole story.
 
-### 9.2 Inconsistent Variable Naming
-
-Within one story, avoid mixing `hasKey`, `has_key`, and `key` for the same thing. Variable names should be stable and unambiguous.
-
-### 9.3 Side Effects in `data()`
-
-`data()` should only initialize variables. Reading inputs, modifying ancestor state, and triggering side effects belong in `onEnter()` or `onLeave()`.
-
-### 9.4 Putting Persistent State in a Child Section
-
-A child Section's scope resets on every entry. State that must survive across multiple entries should live in an ancestor Section or the root scope.
-
-## 10. Recommended Template
+## 11. Minimal story
 
 ```markdown
 ---
 title: Example Story
 scope:
   name: Traveler
+  flags: {}
 ---
 
 # Example Story
@@ -296,9 +286,6 @@ export default {
   data() {
     return { gold: 10 };
   },
-  onEnter() {
-    this.flags = { started: true };
-  },
 };
 </script>
 
@@ -306,9 +293,6 @@ export default {
 
 <script>
 export default {
-  data() {
-    return { difficulty: 1 };
-  },
   onEnter() {
     this.flags.lastChapter = "chapter1";
   },
