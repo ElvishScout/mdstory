@@ -10,7 +10,7 @@
   }
 
   :root {
-    @apply font-serif bg-white selection:bg-red-500/20;
+    @apply font-serif bg-white selection:bg-indigo-500/20;
   }
 
   body {
@@ -42,11 +42,11 @@
   }
 
   .scene pre {
-    @apply w-fit max-w-full px-4 py-2.5 border border-red-200 bg-red-100 rounded-md font-mono overflow-auto;
+    @apply w-fit max-w-full px-4 py-2.5 border border-zinc-200 bg-zinc-100 rounded-md font-mono overflow-auto;
   }
 
   .scene code {
-    @apply bg-red-100 px-1.5 py-0.5 rounded font-mono;
+    @apply bg-zinc-100 px-1.5 py-0.5 rounded font-mono;
   }
 
   .scene pre code {
@@ -54,19 +54,19 @@
   }
 
   .scene blockquote {
-    @apply w-fit px-4 py-2.5 bg-red-100 border-l-4 border-red-600 rounded-md;
+    @apply w-fit px-4 py-2.5 bg-zinc-100 border-l-4 border-indigo-500 rounded-md;
   }
 
   .scene button {
-    @apply mx-0.5 text-red-600 underline cursor-pointer;
+    @apply mx-0.5 text-indigo-600 underline cursor-pointer;
   }
   .scene button:hover:not(:disabled) {
-    @apply text-red-400;
+    @apply text-indigo-500;
   }
   .scene button:active:not(:disabled) {
-    @apply text-red-300;
+    @apply text-indigo-400;
   }
   .scene button:disabled {
-    @apply text-red-600 cursor-default;
+    @apply text-indigo-600 cursor-default;
   }
 }

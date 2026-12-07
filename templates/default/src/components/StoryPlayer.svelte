@@ -209,7 +209,7 @@
     {@const enabled = session !== null && i === messageGroups.length - 1}
     {@const isLastScene = i === messageGroups.length - 1}
     <div
-      class="scene relative px-2 pb-8 first:mt-0 border-b-2 border-red-700 last:border-none overflow-hidden
+      class="scene relative px-2 pb-8 first:mt-0 border-b-2 border-zinc-300 last:border-none overflow-hidden
         {options.showHeader ? 'pt-12' : 'pt-8 not-sm:first:pt-4'}
         {!isLastScene ? 'opacity-50' : ''}"
       bind:this={lastSceneRef}

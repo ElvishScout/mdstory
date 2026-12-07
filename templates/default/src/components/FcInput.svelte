@@ -41,7 +41,7 @@
     <label class="group p-0.5 -m-0.5 {!isDisabled && 'cursor-pointer'}">
       <input type="checkbox" class="sr-only" {name} {value} checked={isChecked} disabled={isDisabled} />
       <span
-        class="relative inline-block -top-0.5 size-4 align-middle border-2 border-red-700 rounded-full group-has-disabled:cursor-default"
+        class="relative inline-block -top-0.5 size-4 align-middle border-2 border-indigo-600 rounded-full group-has-disabled:cursor-default"
       >
         <img
           class="hidden group-has-checked:block absolute left-[10%] top-[-35%] w-[140%] max-w-none h-[140%] select-none"
@@ -54,7 +54,7 @@
     <span class="relative">
       <span class="inline-block px-2 min-w-16 max-w-64 invisible whitespace-pre">{textValue}</span>
       <input
-        class="absolute left-0 right-0 text-center bg-transparent border-b-2 border-red-700 disabled:bg-red-100"
+        class="absolute left-0 right-0 text-center bg-transparent border-b-2 border-indigo-600 disabled:bg-zinc-100"
         {type}
         {name}
         value={textValue}

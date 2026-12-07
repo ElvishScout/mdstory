@@ -112,18 +112,18 @@
     </div>
     {#if options?.showHeader}
       <div
-        class="fixed flex px-4 sm:px-14 py-2 left-0 right-0 top-0 bg-white border-b-2 border-red-700 z-20 transition-transform
+        class="fixed flex px-4 sm:px-14 py-2 left-0 right-0 top-0 bg-white border-b-2 border-zinc-300 z-20 transition-transform
           {!headerVisible ? '-translate-y-full' : ''}"
       >
         <p class="text-xl mr-auto text-nowrap overflow-hidden text-ellipsis">{story.title}</p>
         <button
-          class="ml-4 text-lg text-red-600 hover:text-red-400 active:text-red-300 underline cursor-pointer"
+          class="ml-4 text-lg text-indigo-600 hover:text-indigo-500 active:text-indigo-400 underline cursor-pointer"
           onclick={handleSaveClick}
         >
           Save
         </button>
         <button
-          class="ml-4 text-lg text-red-600 hover:text-red-400 active:text-red-300 underline cursor-pointer"
+          class="ml-4 text-lg text-indigo-600 hover:text-indigo-500 active:text-indigo-400 underline cursor-pointer"
           onclick={handleLoadClick}
         >
           Load
