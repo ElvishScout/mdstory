@@ -4,7 +4,7 @@
 
 An interactive fiction scripting format based on Markdown and Handlebars.
 
-Online demo: <https://mdstory.elvish.cc>
+Online demo: <https://mdstory.elvishscout.com>
 
 ## Installation
 
@@ -368,4 +368,4 @@ You carry {{coins gold}}.
 
 - [Examples](./examples/) — full working stories
 - [Docs](./docs/) — [Writing Guide](docs/WRITING_GUIDE.md)
-- [Online Demo](https://mdstory.elvish.cc)
+- [Online Demo](https://mdstory.elvishscout.com)

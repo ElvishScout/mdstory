@@ -4,7 +4,7 @@
 
 基于 Markdown 和 Handlebars 的互动小说脚本格式。
 
-在线演示：<https://mdstory.elvish.cc>
+在线演示：<https://mdstory.elvishscout.com>
 
 ## 安装
 
@@ -368,4 +368,4 @@ You carry {{coins gold}}.
 
 - [Examples](./examples/) — 完整故事示例
 - [文档](./docs/) — [写作规范](docs/WRITING_GUIDE.md)
-- [在线演示](https://mdstory.elvish.cc)
+- [在线演示](https://mdstory.elvishscout.com)
