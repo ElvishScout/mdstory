@@ -1,4 +1,4 @@
 declare module "virtual:placeholder-story" {
-  const story: import("../../../types").ParsedStory;
+  const story: import("../../../src").ParsedStory;
   export default story;
 }

@@ -1,9 +1,9 @@
-import type { ParsedStory } from "../../../types";
+import type { TemplateData } from "../../../src";
 
 declare global {
   interface Window {
-    PARSED_STORY: ParsedStory | string;
-    TEMPLATE_OPTIONS: Record<string, unknown> | string;
+    // 由 mdstory build 注入（见 index.html 的 /* __MDSTORY_SCRIPT__ */）；模板 dev 模式下未定义
+    MDSTORY?: TemplateData;
   }
 }
 

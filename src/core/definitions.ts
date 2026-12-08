@@ -26,8 +26,8 @@ export type Scope = Record<string, any>;
  */
 export type Env = Record<string, any>;
 
-/** Base options for HTML templates */
-export interface TemplateOptions {
-  /** Enable debug mode in the generated output. */
-  debug?: boolean;
-}
+/**
+ * Base options for HTML templates: an open bag of key/value pairs that
+ * templates extend with their own keys.
+ */
+export type TemplateOptions = Record<string, unknown>;

@@ -9,6 +9,7 @@
 
   let story: Story | undefined = $state();
   let options: TemplateOptions | undefined = $state();
+  let debug: boolean = $state(false);
   let headerVisible: boolean = $state(true);
   let playerRef: StoryPlayer | null = $state(null);
   let loadInputRef: HTMLInputElement | null = $state(null);
@@ -19,12 +20,13 @@
     const originalTitle = document.title;
     const searchParams = new URLSearchParams(location.search);
 
-    const templateOptions = typeof window.TEMPLATE_OPTIONS === "string" ? {} : window.TEMPLATE_OPTIONS;
+    // 由 mdstory build 注入；模板 dev 模式下不存在，回退到默认值与 placeholder.md
+    const data = window.MDSTORY;
+    const templateOptions: Record<string, unknown> = data?.options ?? {};
     options = parseKeyValuePairs(searchParams.entries(), structuredClone(templateOptions));
+    debug = data?.debug ?? false;
 
-    const parsedStory = structuredClone(
-      typeof window.PARSED_STORY === "string" ? placeholderStory : window.PARSED_STORY,
-    );
+    const parsedStory = structuredClone(data?.parsedStory ?? placeholderStory);
 
     const assetUrls: string[] = [];
     for (const asset of Object.values(parsedStory.metadata.assets ?? {})) {
@@ -108,7 +110,7 @@
 <div class="relative min-h-screen pb-[33vh] flex flex-col *:grow">
   {#if story}
     <div class="px-2 sm:px-12">
-      <StoryPlayer {story} {options} bind:this={playerRef} />
+      <StoryPlayer {story} {options} {debug} bind:this={playerRef} />
     </div>
     {#if options?.showHeader}
       <div

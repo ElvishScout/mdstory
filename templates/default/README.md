@@ -9,10 +9,9 @@ MdStory 内置的默认网页播放器模板，基于 Svelte 5 + TypeScript + Vi
 | 选项         | 类型      | 说明                                            |
 | ------------ | --------- | ----------------------------------------------- |
 | `showHeader` | `boolean` | 是否显示顶部标题栏（含故事标题、保存/加载按钮） |
-| `debug`      | `boolean` | 启用调试输出                                    |
 
 ```bash
-npx mdstory build story.md -O showHeader=true -O debug=true
+npx mdstory build story.md -O showHeader=true
 ```
 
 ## 额外的 Handlebars helper
@@ -41,6 +40,23 @@ npx mdstory build story.md -O showHeader=true -O debug=true
 | `width` / `height` | 尺寸                                                |
 | `label`            | 若提供，则包装在 `<figure>` 中并显示 `<figcaption>` |
 
+## 数据注入约定
+
+`mdstory build` 会读取模板 HTML，把其中的 `/* __MDSTORY_SCRIPT__ */` 注释替换为：
+
+```js
+window.MDSTORY = {
+  parsedStory: { /* 解析后的故事 JSON */ },
+  options: { /* -O 传入的选项 */ },
+  debug: false, // --debug
+};
+```
+
+- 占位符必须位于 `<script>` 块内，并保留到构建产物 `dist/index.html` 中；缺失时 `mdstory build` 报错。
+- `options` 与 `debug` 可省略，模板需自行兜底。
+- `options` 会被 URL 查询参数覆盖（`?showHeader=false`），`debug` 不会。
+- 自定义模板（`mdstory build -t <path.html>`）同样需要遵守这个约定，并自行读取 `window.MDSTORY`。
+
 ## 本地开发
 
 开发模板本身时，使用占位故事启动 Vite：
@@ -65,11 +81,11 @@ npm run build
 
 ```
 templates/default/
-├── index.html              # HTML 入口，保留 __PARSED_STORY__ 和 __TEMPLATE_OPTIONS__ 占位符
+├── index.html              # HTML 入口，<script> 内保留 /* __MDSTORY_SCRIPT__ */ 占位注释
 ├── placeholder.md          # 本地开发时的占位故事
 ├── src/
-│   ├── main.ts             # 读取 window.PARSED_STORY 并挂载应用
-│   ├── App.svelte          # 顶层布局：标题栏、保存/加载
+│   ├── main.ts             # 挂载应用
+│   ├── App.svelte          # 顶层布局：读取注入数据、标题栏、保存/加载
 │   ├── components/
 │   │   └── StoryPlayer.svelte  # 场景渲染与交互
 │   ├── lib/

@@ -21,7 +21,6 @@ export async function buildCommand(storyPath: string, options: BuildCommandOptio
 
   // Build template options
   const templateOptions: TemplateOptions = {
-    debug: options.debug,
     ...parseKeyValuePairs(Object.entries(options.templateOptions ?? {})),
   };
 
@@ -59,8 +58,8 @@ export async function buildCommand(storyPath: string, options: BuildCommandOptio
 
   const template = await fs.readFile(templatePath, "utf-8");
 
-  // Inject the parsed story JSON and template options into the template
-  const html = injectTemplateData(template, parsedStory, templateOptions);
+  // Inject the parsed story, template options and debug flag into the template
+  const html = injectTemplateData(template, { parsedStory, options: templateOptions, debug: options.debug });
 
   // Write the output file
   const outputPath = options.output ? path.resolve(options.output) : resolvedPath.replace(/\.[^.]+$/, "") + ".html";

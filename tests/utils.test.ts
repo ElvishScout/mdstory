@@ -2,6 +2,8 @@ import { describe, it, expect } from "vitest";
 import { parseKeyValuePairs } from "../src/utils/object.js";
 import { StableIdGenerator } from "../src/utils/id.js";
 import { mergeScripts } from "../src/utils/script.js";
+import { injectTemplateData, TEMPLATE_PLACEHOLDER, type TemplateData } from "../src/utils/template.js";
+import type { ParsedStory } from "../src/core/parser.js";
 
 // ---------------------------------------------------------------------------
 // StableIdGenerator unit tests
@@ -242,5 +244,61 @@ describe("mergeScripts", () => {
     second.inc();
     expect(second.get()).toBe(2);
     expect(first.get()).toBe(1);
+  });
+});
+
+// ---------------------------------------------------------------------------
+// injectTemplateData unit tests
+// ---------------------------------------------------------------------------
+
+describe("injectTemplateData", () => {
+  const template = `<html><head><script>${TEMPLATE_PLACEHOLDER}</script></head></html>`;
+
+  const story: ParsedStory = {
+    metadata: { title: "Test" },
+    root: { id: "root", title: "", template: "Hello", stylesheets: [], scripts: [], children: [] },
+  };
+
+  /** Runs the injected `<script>` content against a fake `window`. */
+  function evaluate(html: string): Record<string, unknown> {
+    const code = /<script>([\s\S]*?)<\/script>/.exec(html)?.[1];
+    expect(code).toBeDefined();
+    const window: Record<string, unknown> = {};
+    new Function("window", code!)(window);
+    return window;
+  }
+
+  it("assigns the data to window.MDSTORY", () => {
+    const data: TemplateData = { parsedStory: story, options: { showHeader: true }, debug: true };
+    const window = evaluate(injectTemplateData(template, data));
+    expect(window.MDSTORY).toEqual(data);
+  });
+
+  it("omits options and debug when they are not provided", () => {
+    const window = evaluate(injectTemplateData(template, { parsedStory: story }));
+    expect(window.MDSTORY).toEqual({ parsedStory: story });
+  });
+
+  it("keeps replacement patterns in the story text literal", () => {
+    const tricky: ParsedStory = {
+      ...story,
+      root: { ...story.root, template: "cost $& and $` and $' and $1" },
+    };
+    const window = evaluate(injectTemplateData(template, { parsedStory: tricky }));
+    expect((window.MDSTORY as TemplateData).parsedStory.root.template).toBe("cost $& and $` and $' and $1");
+  });
+
+  it("escapes `<` so story text cannot close the script block", () => {
+    const tricky: ParsedStory = {
+      ...story,
+      root: { ...story.root, template: "</script><!-- <b>" },
+    };
+    const html = injectTemplateData(template, { parsedStory: tricky });
+    expect(html).not.toContain("</script><!--");
+    expect((evaluate(html).MDSTORY as TemplateData).parsedStory.root.template).toBe("</script><!-- <b>");
+  });
+
+  it("throws when the template has no placeholder", () => {
+    expect(() => injectTemplateData("<html></html>", { parsedStory: story })).toThrow(TEMPLATE_PLACEHOLDER);
   });
 });

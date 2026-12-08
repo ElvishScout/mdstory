@@ -85,7 +85,7 @@ mdstory play my-story.md --debug
 mdstory build my-story.md
 
 # 可选参数：-o <path>、-t <name|path>、-O <key=value>、--no-open、--debug
-mdstory build my-story.md -o dist/story.html -t default -O debug=true --no-open
+mdstory build my-story.md -o dist/story.html -t default -O showHeader=true --debug --no-open
 
 # 以树状图打印故事的章节结构
 mdstory overview my-story.md

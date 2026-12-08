@@ -85,7 +85,7 @@ mdstory play my-story.md --debug
 mdstory build my-story.md
 
 # Options: -o <path>, -t <name|path>, -O <key=value>, --no-open, --debug
-mdstory build my-story.md -o dist/story.html -t default -O debug=true --no-open
+mdstory build my-story.md -o dist/story.html -t default -O showHeader=true --debug --no-open
 
 # Print a tree view of a story's section structure
 mdstory overview my-story.md
