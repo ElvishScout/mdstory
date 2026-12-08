@@ -34,14 +34,14 @@ program
   .command("overview")
   .description("Print a tree view of the story's section structure")
   .argument("<story>", "Path to the story .md file")
-  .option("--words", "Show cumulative word counts")
-  .option("--ids", "Show explicit #id suffixes")
+  .option("-w, --show-words", "Show cumulative word counts")
+  .option("-i, --show-ids", "Show explicit #id suffixes")
   .option("-d, --depth <n>", "Limit tree depth", (v) => parseInt(v, 10))
   .action(async (storyPath, options) => {
     try {
       await overviewCommand(storyPath, {
-        words: options.words,
-        ids: options.ids,
+        showWords: options.showWords,
+        showIds: options.showIds,
         depth: options.depth,
       });
     } catch (err) {
@@ -91,12 +91,14 @@ program
   .description("Install MdStory skills to a coding agent (Claude Code, Codex, etc.)")
   .option("-a, --agent <name>", "Target agent (repeatable)", (v: string, prev: string[]) => [...(prev ?? []), v], [])
   .option("-d, --dir <path>", "Custom target directory")
+  .option("-g, --global", "Install for the current user (home directory) instead of the workspace")
   .option("-y, --yes", "Skip confirmation prompt")
   .action(async (options) => {
     try {
       await skillsCommand({
         agents: options.agent,
         dir: options.dir,
+        scope: options.global ? "user" : undefined,
         yes: options.yes ?? false,
       });
     } catch (err) {

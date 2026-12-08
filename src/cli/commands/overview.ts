@@ -7,9 +7,9 @@ const { wordsCount } = require("words-count") as { wordsCount: (text: string) =>
 
 export interface OverviewCommandOptions {
   /** Show cumulative word counts. Default: false. */
-  words?: boolean;
+  showWords?: boolean;
   /** Show explicit `#id` suffixes. Default: false. */
-  ids?: boolean;
+  showIds?: boolean;
   /** Maximum tree depth (1-based). Omit for unlimited. */
   depth?: number;
 }
@@ -46,8 +46,8 @@ function formatWordCount(count: number): string {
 }
 
 export async function overviewCommand(storyPath: string, options: OverviewCommandOptions = {}): Promise<void> {
-  const showWords = options.words ?? false;
-  const showIds = options.ids ?? false;
+  const showWords = options.showWords ?? false;
+  const showIds = options.showIds ?? false;
   const maxDepth = options.depth;
 
   const story = await fromPath(storyPath);

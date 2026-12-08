@@ -69,10 +69,10 @@ MdStory 用 Markdown + Handlebars 写互动小说：标题层级构成 Section �
 ## CLI
 
 ```
-node !#PACKAGE_ROOT/dist/cli/index.js overview <story.md> [--ids] [--words] [-d <n>]
+node !#PACKAGE_ROOT/dist/cli/index.js overview <story.md> [-i] [-w] [-d <n>]
 node !#PACKAGE_ROOT/dist/cli/index.js play <story.md> [--debug]
 ```
 
-- `overview` 打印 Section 树：`--ids` 显示显式 id，`--words` 显示累计字数（含子 Section），`-d` 限制深度。终检时用它核对 id、层级与字数分布。
+- `overview` 打印 Section 树：`-i` 显示显式 id，`-w` 显示累计字数（含子 Section），`-d` 限制深度。终检时用它核对 id、层级与字数分布。
 - `play` 在终端试玩：`--debug` 在每次渲染前打印当前路径与合并后的 scope，用来核对变量。
 - 命令因环境问题无法执行时跳过，改用人工核对。

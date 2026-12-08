@@ -90,16 +90,19 @@ mdstory build my-story.md -o dist/story.html -t default -O debug=true --no-open
 # 以树状图打印故事的章节结构
 mdstory overview my-story.md
 
-# 可选参数：--words、--ids、-d <n>
-mdstory overview my-story.md --words --ids -d 2
+# 可选参数：-w（累计字数）、-i（显式 #id 后缀）、-d <n>（最大深度）
+mdstory overview my-story.md -w -i -d 2
 
 # 将 MdStory 写作 skill 安装到 coding agent
 mdstory skills
 
-# 可选参数：-a <name>（指定 agent）、-d <path>（自定义安装目录）、-y（跳过确认）
+# 可选参数：-a <name>（指定 agent）、-d <path>（自定义安装目录）、-g（安装到用户目录）、-y（跳过确认）
 mdstory skills -a claude
+mdstory skills -a claude -g
 mdstory skills -d ./my-skills
 ```
+
+不带 `-g` 时安装到工作区（当前目录下的 `.claude/skills`、`.codex/skills` 等）。只要没给 `-g` 且终端能应答就会询问安装范围——传了 `-a` 或 `-d` 也一样；加 `-y` 或非 TTY 时默认工作区。带 `-g` 时安装到用户目录（`~/.claude/skills`、`~/.codex/skills` 等），当前用户的所有项目都能使用。自定义 `-d` 路径始终相对当前目录解析。
 
 ## Skills
 

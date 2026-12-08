@@ -90,16 +90,19 @@ mdstory build my-story.md -o dist/story.html -t default -O debug=true --no-open
 # Print a tree view of a story's section structure
 mdstory overview my-story.md
 
-# Options: --words, --ids, -d <n>
-mdstory overview my-story.md --words --ids -d 2
+# Options: -w (word counts), -i (explicit #id suffixes), -d <n> (max depth)
+mdstory overview my-story.md -w -i -d 2
 
 # Install MdStory writing skills to coding agents
 mdstory skills
 
-# Options: -a <name> (target agent), -d <path> (custom install dir), -y (skip prompt)
+# Options: -a <name> (target agent), -d <path> (custom install dir), -g (user directory), -y (skip prompt)
 mdstory skills -a claude
+mdstory skills -a claude -g
 mdstory skills -d ./my-skills
 ```
+
+Without `-g`, skills go to the workspace (`.claude/skills`, `.codex/skills`, … under the current directory). The scope is asked for whenever `-g` is omitted and the terminal can answer — also with `-a` or `-d` — and falls back to the workspace with `-y` or without a TTY. With `-g` they go to the user directory (`~/.claude/skills`, `~/.codex/skills`, …), so every project of the current user picks them up; a custom `-d` path is always resolved against the current directory.
 
 ## Skills
 

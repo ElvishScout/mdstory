@@ -1,16 +1,20 @@
 import fs from "node:fs/promises";
+import os from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
-import { checkbox, input, confirm } from "@inquirer/prompts";
+import { checkbox, input, confirm, select } from "@inquirer/prompts";
 
 interface AgentConfig {
   /** CLI tool name used for identification (e.g. "claude", "codex") */
   name: string;
   /** Human-readable display label (e.g. "Claude Code", "OpenAI Codex") */
   label: string;
-  /** Project-level skills directory (relative to cwd) */
+  /** Skills directory, relative to the workspace root or the user home */
   dir: string;
 }
+
+/** Where agent skill directories are resolved from. */
+export type SkillsScope = "workspace" | "user";
 
 // ---------------------------------------------------------------------------
 // Placeholder resolution
@@ -113,10 +117,24 @@ const AGENTS: AgentConfig[] = [
 export interface SkillsCommandOptions {
   /** Pre-selected agent names (bypasses interactive agent selection). */
   agents?: string[];
-  /** Custom target directory (bypasses interactive custom-dir prompt). */
+  /** Custom target directory (bypasses interactive custom-dir prompt). Always resolved against the cwd. */
   dir?: string;
+  /** Where agent directories are resolved: the workspace (cwd) or the user directory. Defaults to `"workspace"`. */
+  scope?: SkillsScope;
   /** Skip the final confirmation prompt. */
   yes?: boolean;
+}
+
+/** Asks where to install when no scope was given on the command line. */
+async function promptScope(): Promise<SkillsScope> {
+  return await select<SkillsScope>({
+    message: "Install scope",
+    choices: [
+      { name: "Workspace — this project only", value: "workspace" },
+      { name: "User — every project of the current user", value: "user" },
+    ],
+    default: "workspace",
+  });
 }
 
 export async function skillsCommand(options: SkillsCommandOptions = {}): Promise<void> {
@@ -137,13 +155,21 @@ export async function skillsCommand(options: SkillsCommandOptions = {}): Promise
 
   const hasCliAgents = options.agents && options.agents.length > 0;
   const hasCliDir = !!options.dir;
+  const interactive = !(hasCliAgents || hasCliDir);
+
+  // Ask for a scope whenever none was given and the session can answer —
+  // independently of whether the targets were named. `-y` and non-TTY runs
+  // take the default instead of blocking.
+  const canPrompt = Boolean(process.stdin.isTTY) && !options.yes;
+  const scope = options.scope ?? (canPrompt ? await promptScope() : "workspace");
+  const scopeRoot = scope === "user" ? os.homedir() : process.cwd();
 
   // ---- Non-interactive agent selection (CLI args) ----
   let selectedAgents: AgentConfig[] = [];
   let useCustom = false;
   let customDir = "";
 
-  if (hasCliAgents || hasCliDir) {
+  if (!interactive) {
     // Resolve agent names
     if (hasCliAgents) {
       for (const name of options.agents!) {
@@ -201,14 +227,14 @@ export async function skillsCommand(options: SkillsCommandOptions = {}): Promise
 
   // Build target list
   const targets = selectedAgents.map((a) => {
-    const dir = path.resolve(process.cwd(), a.dir);
+    const dir = path.resolve(scopeRoot, a.dir);
     return { agent: a.label, dir };
   });
   if (useCustom) {
     targets.push({ agent: "Custom", dir: customDir });
   }
 
-  console.log(`\nWill copy ${skillNames.length} skill(s) to:`);
+  console.log(`\nWill copy ${skillNames.length} skill(s) to (${scope}):`);
   for (const t of targets) {
     console.log(`  ${t.agent}: ${t.dir}`);
   }
@@ -224,10 +250,12 @@ export async function skillsCommand(options: SkillsCommandOptions = {}): Promise
   }
 
   // Determine install type for path resolution.
-  // If the package root is cwd or a subdirectory of cwd → relative paths.
-  // Otherwise (e.g. global install) → absolute paths.
+  // User-scope skills are used from any project, so they always get absolute
+  // paths. In the workspace, a package root inside cwd yields relative paths;
+  // otherwise (e.g. global install) absolute ones.
   const relFromCwd = path.relative(process.cwd(), packageRoot);
   const inNodeModules = !relFromCwd.startsWith("..") && !path.isAbsolute(relFromCwd);
+  const useRelativePaths = scope === "workspace" && inNodeModules;
 
   // Copy all skills to each target
   for (const { agent, dir: targetDir } of targets) {
@@ -237,7 +265,7 @@ export async function skillsCommand(options: SkillsCommandOptions = {}): Promise
       const dest = path.join(targetDir, skillName);
       console.log(`  Copying "${skillName}"...`);
       await clearDirectory(dest);
-      await copySkillTree(src, dest, packageRoot, inNodeModules);
+      await copySkillTree(src, dest, packageRoot, useRelativePaths);
     }
   }
 
