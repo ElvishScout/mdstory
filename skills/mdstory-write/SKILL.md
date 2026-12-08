@@ -1,11 +1,11 @@
 ---
 name: mdstory-write
-description: Write interactive fiction using the MdStory format — Markdown + Handlebars with branching narratives, variables, and script hooks. Covers Section-based structure, nesting, navigation, inputs, hooks, includes, and best practices.
+description: Write interactive fiction using the MdStory format — Markdown + Handlebars with branching narratives, variables, and section modules. Covers Section-based structure, nesting, navigation, inputs, hooks, includes, and best practices.
 ---
 
 # MdStory 写作
 
-MdStory 用 Markdown + Handlebars 写互动小说：标题层级构成 Section 树，每个 Section 的正文是模板，`<script>` 块导出 `data`、`onEnter`、`onLeave` 三个 hook。
+MdStory 用 Markdown + Handlebars 写互动小说：标题层级构成 Section 树，每个 Section 的正文是模板，`<script>` 块导出 section module——`data`、`onEnter`、`onLeave` 三个 hook 与可选的 `helpers`。
 
 格式规则以 @!#PACKAGE_ROOT/docs/WRITING_GUIDE.md 为准，本技能只写流程与检查。动笔前先读 @!#PACKAGE_ROOT/examples/compact/ 下的完整示例。
 
@@ -13,7 +13,7 @@ MdStory 用 Markdown + Handlebars 写互动小说：标题层级构成 Section �
 
 1. 确认设定：主题、篇幅、分支结构、结局数量。
 2. 设计结构：列出 Section 层级、id、分支点与结局；分文件时先定主入口与 `!include` 关系。
-3. 写主入口：frontmatter（`title`、`scope`、`assets`）、根 Section 的 hooks、`!include`。
+3. 写主入口：frontmatter（`title`、`scope`、`assets`）、根 Section 的 module、`!include`。
 4. 逐个写 Section 文件，检查节点见下节。
 5. 全部文件写完后执行全篇终检，通过后交付。
 
@@ -36,18 +36,18 @@ MdStory 用 Markdown + Handlebars 写互动小说：标题层级构成 Section �
 
 ### 全篇终检
 
-| 检查项       | 判定标准                                                                              |
-| ------------ | ------------------------------------------------------------------------------------- |
-| 跨文件可达   | 所有 `{{#nav}}` 目标在合并 include 后的 Section 树中真实存在                          |
-| Section 可达 | 从入口出发沿 `{{#nav}}` 与自动前进遍历，每个 Section 至少被一条路径到达               |
-| 结局可达     | 每条路径最终到达 `{{#nav null}}`，或走到最后一个 Section 结束                         |
-| 无死循环     | nav 链路中不存在无条件循环；带状态的循环能由 hook 修改分支条件跳出                    |
-| 状态分层     | 需要跨多次进入保留的变量放在祖先层，不放在每次进入都会清空的子 Section 的 `data()` 里 |
-| 变量一致     | 同一变量名全篇类型与语义一致，命名风格统一                                            |
-| 保留名       | 没有变量名为 `$type`                                                                  |
+| 检查项       | 判定标准                                                                                                                         |
+| ------------ | -------------------------------------------------------------------------------------------------------------------------------- |
+| 跨文件可达   | 所有 `{{#nav}}` 目标在合并 include 后的 Section 树中真实存在                                                                     |
+| Section 可达 | 从入口出发沿 `{{#nav}}` 与自动前进遍历，每个 Section 至少被一条路径到达                                                          |
+| 结局可达     | 每条路径最终到达 `{{#nav null}}`，或走到最后一个 Section 结束                                                                    |
+| 无死循环     | nav 链路中不存在无条件循环；带状态的循环能由 hook 修改分支条件跳出                                                               |
+| 状态分层     | 需要跨多次进入保留的变量放在祖先层，不放在每次进入都会清空的子 Section 的 `data()` 里                                            |
+| 变量一致     | 同一变量名全篇类型与语义一致，命名风格统一                                                                                       |
+| 保留名       | 没有变量名为 `$type`                                                                                                             |
 | 故事 helper  | `helpers` 不使用 `input`、`nav`、`linebreak`；返回字符串或 `{ text, raw?, navs?, inputs? }`；只在声明它的 Section 及其后代中使用 |
-| 类名唯一     | HTML 输出下所有 Section 的 `<style>` 作用于整页，类名全篇不重复                       |
-| include 完整 | 主入口的 `!include` 覆盖全部文件，递归链路完整                                        |
+| 类名唯一     | HTML 输出下所有 Section 的 `<style>` 作用于整页，类名全篇不重复                                                                  |
+| include 完整 | 主入口的 `!include` 覆盖全部文件，递归链路完整                                                                                   |
 
 ### 报告格式
 

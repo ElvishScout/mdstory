@@ -1,10 +1,12 @@
 import { z } from "zod";
 import mime from "mime/lite";
 
-import type { HelperFn } from "./adapter.js";
-import type { SectionHooks } from "./section.js";
+import type { HelperMap } from "./adapter.js";
+import type { Scope } from "./definitions.js";
+import type { SectionModule } from "./section.js";
 
-export const ScopeSchema = z.record(z.any());
+/** Runtime validator for {@link Scope}. */
+export const ScopeSchema: z.ZodType<Scope> = z.record(z.any());
 
 const AssetObjectSchema = z.object({
   url: z.string(),
@@ -27,16 +29,22 @@ export const MetadataSchema = z.object({
   assets: AssetsSchema.optional(),
 });
 
-const hookShape = {
-  data: z.function(),
-  onEnter: z.function(),
-  onLeave: z.function(),
-};
+/** A referenceable resource file. */
+export type Asset = z.infer<typeof AssetSchema>;
+/** Named assets available to templates during rendering. */
+export type Assets = z.infer<typeof AssetsSchema>;
+/** Story metadata (front-matter). */
+export type Metadata = z.infer<typeof MetadataSchema>;
 
-export const SectionHooksSchema = z.object(hookShape).partial() as z.ZodType<SectionHooks>;
+/** Runtime validator for {@link HelperMap}. */
+export const HelperMapSchema = z.record(z.function()) as z.ZodType<HelperMap>;
 
-/** Custom helpers exported by a section script. */
-export const StoryHelpersSchema = z.record(z.function()) as z.ZodType<Record<string, HelperFn>>;
-
-/** Section script: hooks plus optional custom helpers. */
-export const SectionScriptSchema = z.object({ ...hookShape, helpers: StoryHelpersSchema }).partial();
+/** Runtime validator for {@link SectionModule}. */
+export const SectionModuleSchema = z
+  .object({
+    data: z.function(),
+    onEnter: z.function(),
+    onLeave: z.function(),
+    helpers: HelperMapSchema,
+  })
+  .partial() as z.ZodType<SectionModule>;

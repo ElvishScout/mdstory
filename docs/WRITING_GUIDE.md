@@ -1,15 +1,15 @@
 # MdStory Writing Guide
 
-MdStory is an interactive fiction format. A story is a Markdown document: headings form a tree of Sections, the body of each Section is a Handlebars template, and `<script>` blocks export lifecycle hooks that read and write variables.
+MdStory is an interactive fiction format. A story is a Markdown document: headings form a tree of Sections, the body of each Section is a Handlebars template, and `<script>` blocks export a section module — lifecycle hooks and helpers — that read and write variables.
 
 ## 1. Model
 
-| Concept     | Definition                                                                                                                                                                   |
-| ----------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Section     | A node of the story tree. The file is the root Section; every heading (`#` … `######`) adds a child Section. Nesting follows heading depth relative to the previous heading. |
-| Template    | The Markdown a Section renders: from its own heading line to its first child heading, or to the next heading of the same or shallower depth.                                 |
-| Scope layer | The variables owned by one Section. The layers from the root to the current Section form a chain.                                                                            |
-| Hook        | `data`, `onEnter` or `onLeave`, exported from a Section's `<script>` block.                                                                                                  |
+| Concept        | Definition                                                                                                                                                                   |
+| -------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Section        | A node of the story tree. The file is the root Section; every heading (`#` … `######`) adds a child Section. Nesting follows heading depth relative to the previous heading. |
+| Template       | The Markdown a Section renders: from its own heading line to its first child heading, or to the next heading of the same or shallower depth.                                 |
+| Scope layer    | The variables owned by one Section. The layers from the root to the current Section form a chain.                                                                            |
+| Section module | The default export of a Section's `<script>` blocks: the `data`, `onEnter` and `onLeave` hooks plus optional `helpers`.                                                      |
 
 `<script>`, `<style>` and frontmatter lines are removed from templates. A heading without text (`## {#id}`) is excluded from its own template.
 
@@ -64,7 +64,7 @@ A heading may carry an explicit id: `## Forest {#forest}`. Without one, the head
 
 `<script>` and `<style>` are standalone blocks with no attributes. Both belong to the Section whose template range contains them.
 
-A `<script>` block is an ES module whose default export holds the hooks:
+A `<script>` block is an ES module whose default export is the section module:
 
 ```markdown
 ## Dungeon {#dungeon}
@@ -86,7 +86,7 @@ export default {
 </script>
 ```
 
-Several `<script>` blocks in one Section are merged, and a later block overrides a hook of the same name. Scripts run as standalone modules when the story is parsed, so they cannot import other files by relative path, and a script that fails to load fails the parse.
+Several `<script>` blocks in one Section are merged into one module, and a later block overrides a hook of the same name. Scripts run as standalone modules when the story is parsed, so they cannot import other files by relative path, and a script that fails to load fails the parse.
 
 A `<script>` block may also export `helpers`: Handlebars helpers used by this Section's template and by every descendant Section.
 

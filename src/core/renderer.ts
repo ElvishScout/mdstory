@@ -10,24 +10,25 @@ import {
   htmlAdapter,
   markdownAdapter,
   type HelperContext,
-  type HelperFn,
+  type HelperMap,
   type HelperOutput,
   type HelperParam,
   type InputField,
   type InputType,
   type NavChoice,
+  type OutputFormat,
   type RenderAdapter,
 } from "./adapter.js";
 
 /** Rendering options. */
 export interface RenderOptions {
   /** Output adapter: a built-in format name or a custom adapter. Defaults to `"markdown"`. */
-  adapter?: "markdown" | "html" | RenderAdapter;
+  adapter?: OutputFormat | RenderAdapter;
   /**
    * Custom Handlebars helpers available to every template.
    * Names must not collide with the built-in `input`, `nav` and `linebreak` helpers.
    */
-  helpers?: Record<string, HelperFn>;
+  helpers?: HelperMap;
 }
 
 /** The rendering result containing rendered text and extracted fields. */
@@ -113,7 +114,7 @@ function applyOutput(output: HelperOutput, context: HelperContext, inputs: Input
 
 /** Registers the host-supplied custom helpers. */
 function customHelpers(
-  helpers: Record<string, HelperFn> | undefined,
+  helpers: HelperMap | undefined,
   context: HelperContext,
   inputs: InputField[],
   navs: NavChoice[],

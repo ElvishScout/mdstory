@@ -110,7 +110,7 @@ const AGENTS: AgentConfig[] = [
   },
 ];
 
-export interface SkillsOptions {
+export interface SkillsCommandOptions {
   /** Pre-selected agent names (bypasses interactive agent selection). */
   agents?: string[];
   /** Custom target directory (bypasses interactive custom-dir prompt). */
@@ -119,7 +119,7 @@ export interface SkillsOptions {
   yes?: boolean;
 }
 
-export async function skillsCommand(options: SkillsOptions = {}): Promise<void> {
+export async function skillsCommand(options: SkillsCommandOptions = {}): Promise<void> {
   const cliDir = path.dirname(fileURLToPath(import.meta.url));
   const packageRoot = path.resolve(cliDir, "../../../");
   const skillsDir = path.join(packageRoot, "skills");

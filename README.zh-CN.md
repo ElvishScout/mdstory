@@ -178,9 +178,9 @@ scope:
 
 模板中用 `{{name}}` 引用变量。
 
-### Hook
+### Section 模块
 
-Hook 是从 `<script>` 标签导出的 JavaScript 函数。每次进入 Section 时都会执行，Section 的分层 scope 绑定为函数的 `this`：
+每个 `<script>` 块都是一个 ES 模块，其 default export 就是 **section module**：生命周期 hook `data` / `onEnter` / `onLeave`，以及可选的 `helpers`（见[故事内定义 helper](#故事内定义-helper)）。hook 在每次进入 Section 时执行，Section 的分层 scope 绑定为函数的 `this`：
 
 | Hook      | 签名                       | 时机                       |
 | --------- | -------------------------- | -------------------------- |
@@ -321,7 +321,7 @@ helper 的签名是 `(param, context) => HelperOutput`，同步执行。
 
 贡献的 `navs` 与 `inputs` 在所有 adapter 下都会到达 prompt 与 session；可见的控件仍由 `text` 决定。
 
-helper 不能修改 scope（状态修改属于 hook 或 `{{input}}`），也不能异步：返回 Promise 会渲染成 `[object Promise]`，需要等待的事情得由宿主或 Section hook 预先完成。
+helper 不能修改 scope（状态修改属于 hook 或 `{{input}}`），也不能异步：返回 Promise 会渲染成 `[object Promise]`，需要等待的事情得由宿主或 section module 的 hook 预先完成。
 
 在模板中使用自定义 helper 与内置 helper 一样：
 

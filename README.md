@@ -178,9 +178,9 @@ Inputs are submitted together when leaving a Section. Values are written to the 
 
 Reference variables with `{{name}}`.
 
-### Hooks
+### Section modules
 
-Hooks are JavaScript functions exported from `<script>` tags. They run on every entry, with the section's layered scope bound as `this`:
+Each `<script>` block is an ES module whose default export is the **section module**: the lifecycle hooks `data` / `onEnter` / `onLeave`, plus optional `helpers` (see [Story-defined helpers](#story-defined-helpers)). Hooks run on every entry, with the section's layered scope bound as `this`:
 
 | Hook      | Signature                  | When                            |
 | --------- | -------------------------- | ------------------------------- |
@@ -321,7 +321,7 @@ A helper is `(param, context) => HelperOutput` and runs synchronously.
 
 Contributed `navs` and `inputs` reach the prompt and the session in every adapter; the visible control is still whatever `text` contains.
 
-Helpers cannot change scope — state changes belong in hooks or `{{input}}` — and cannot be asynchronous: a returned promise renders as `[object Promise]`, so anything that has to wait must be prepared by the host or by a section hook.
+Helpers cannot change scope — state changes belong in hooks or `{{input}}` — and cannot be asynchronous: a returned promise renders as `[object Promise]`, so anything that has to wait must be prepared by the host or by a section module hook.
 
 Use them in templates just like built-ins:
 

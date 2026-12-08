@@ -1,12 +1,12 @@
 import readline from "node:readline";
 import { input, confirm as confirmPrompt, number, select } from "@inquirer/prompts";
 import type MarkdownIt from "markdown-it";
-import type { StoryPrompt, Scope, StorySession, StorySessionSavedData } from "../../index.js";
+import type { PromptData, Scope, StoryPrompt, StorySession, StorySessionSavedData } from "../../index.js";
 import { fromPath, StorySessionAbortError } from "../../index.js";
 import { createMarkdownRenderer } from "../markdown.js";
 import { GameMenu } from "../menu.js";
 
-export interface PlayOptions {
+export interface PlayCommandOptions {
   debug?: boolean;
 }
 
@@ -18,8 +18,8 @@ function createPrompt(md: MarkdownIt): StoryPrompt {
     console.log(md.render(text).trim());
     console.log();
 
-    let inputReplies: Record<string, unknown> = {};
-    let targetReplies: { target: string | null | undefined };
+    const inputReplies: Scope = {};
+    let target: PromptData["target"];
 
     try {
       const controller = new AbortController();
@@ -42,30 +42,25 @@ function createPrompt(md: MarkdownIt): StoryPrompt {
       }
 
       if (navs.length) {
-        targetReplies = {
-          target: await select(
-            {
-              message: "Choose target",
-              choices: navs.map(({ text: name, target: value }) => ({ name, value })),
-            },
-            { signal: controller.signal },
-          ),
-        };
-      } else {
-        targetReplies = { target: undefined };
+        target = await select(
+          {
+            message: "Choose target",
+            choices: navs.map(({ text: name, target: value }) => ({ name, value })),
+          },
+          { signal: controller.signal },
+        );
       }
     } finally {
       activeController = null;
     }
 
-    const target = targetReplies.target;
-    const inputs = Object.fromEntries(fields.map(({ name }) => [name, inputReplies[name]])) as Scope;
+    const inputs: Scope = Object.fromEntries(fields.map(({ name }) => [name, inputReplies[name]]));
 
     return { type: "continue" as const, data: { target, inputs } };
   };
 }
 
-export async function playCommand(storyPath: string, options: PlayOptions): Promise<void> {
+export async function playCommand(storyPath: string, options: PlayCommandOptions): Promise<void> {
   const story = await fromPath(storyPath);
   const md = createMarkdownRenderer();
 

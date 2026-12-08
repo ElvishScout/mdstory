@@ -1,4 +1,4 @@
-import type { Metadata } from "./definitions.js";
+import type { Assets, Metadata } from "./schema.js";
 import { Section } from "./section.js";
 import type { ParsedStory, ParseStoryOptions } from "./parser.js";
 import { parseStorySource } from "./parser.js";
@@ -17,7 +17,7 @@ export class Story {
   /** Root section of the section tree. */
   root: Section;
   /** Named assets from metadata, spread into the render scope. */
-  assets: Record<string, { url: string; mime?: string }>;
+  assets: Assets;
 
   /** Story title from metadata, falling back to the root section title. */
   get title(): string {

@@ -3,9 +3,9 @@ import MarkdownIt from "markdown-it";
 import pluginFrontMatter from "markdown-it-front-matter";
 import pluginAttrs from "markdown-it-attrs";
 
-import { MetadataSchema, SectionScriptSchema } from "./schema.js";
+import { MetadataSchema, SectionModuleSchema } from "./schema.js";
+import type { Metadata } from "./schema.js";
 import { assertHelperNames } from "./adapter.js";
-import type { Metadata } from "./definitions.js";
 import { loadSource, mergeScripts, normalizePath, StableIdGenerator } from "../utils/index.js";
 
 interface Heading {
@@ -14,12 +14,8 @@ interface Heading {
   title: string;
   lineno: number;
 }
-interface ScriptBlock {
-  from: number;
-  to: number;
-  content: string;
-}
-interface StyleBlock {
+/** A raw `<script>` or `<style>` block with the line range it occupies. */
+interface SourceBlock {
   from: number;
   to: number;
   content: string;
@@ -94,16 +90,16 @@ async function resolveParseOptions(options?: Partial<ParseStoryOptions>): Promis
   };
 }
 
-/** Recursively validates scripts in a ParsedSection tree after placeholder IDs are replaced. */
-async function validateScripts(section: ParsedSection, parentPath?: string[]): Promise<void> {
+/** Recursively validates the modules of a ParsedSection tree after placeholder IDs are replaced. */
+async function validateModules(section: ParsedSection, parentPath?: string[]): Promise<void> {
   const path = parentPath ? [...parentPath, section.id] : undefined;
   if (section.scripts.length) {
     const merged = await mergeScripts(section.scripts, path);
-    SectionScriptSchema.parse(merged);
+    SectionModuleSchema.parse(merged);
     assertHelperNames(merged.helpers);
   }
   for (const child of section.children) {
-    await validateScripts(child, parentPath ? [...parentPath, section.id] : [section.id]);
+    await validateModules(child, parentPath ? [...parentPath, section.id] : [section.id]);
   }
 }
 
@@ -146,8 +142,8 @@ export async function parseStorySource(source: string, options?: Partial<ParseSt
   let metadata = MetadataSchema.parse({});
 
   const headings: Heading[] = [];
-  const scripts: ScriptBlock[] = [];
-  const styleBlocks: StyleBlock[] = [];
+  const scripts: SourceBlock[] = [];
+  const styleBlocks: SourceBlock[] = [];
   const frontMatterRanges: [number, number][] = [];
 
   // ── Pass 1: collect tokens ──────────────────────────────────────────────
@@ -323,8 +319,8 @@ export async function parseStorySource(source: string, options?: Partial<ParseSt
   };
   replacePlaceholderIds(root);
 
-  // Validate scripts with replaced IDs (matching Section.fromParsed paths)
-  await validateScripts(root);
+  // Validate modules with replaced IDs (matching Section.fromParsed paths)
+  await validateModules(root);
 
   // ── Pass 5: validate full-path uniqueness ──────────────────────────────────
   validatePaths(root, "", new Set());
@@ -332,11 +328,7 @@ export async function parseStorySource(source: string, options?: Partial<ParseSt
   return { metadata, root };
 }
 
-function getBlocksInScope(
-  blocks: { from: number; to: number; content: string }[],
-  scopeStart: number,
-  scopeEnd: number,
-): string[] {
+function getBlocksInScope(blocks: SourceBlock[], scopeStart: number, scopeEnd: number): string[] {
   return blocks
     .filter((block) => block.from >= scopeStart && block.to <= scopeEnd && block.content)
     .map((block) => block.content);

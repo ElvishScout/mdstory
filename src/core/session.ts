@@ -42,8 +42,16 @@ export interface PromptProps extends RenderResult {
   path: string[];
 }
 
+/** Navigation decision and submitted values, as explicit fields. */
+export interface PromptData {
+  /** Dot-separated destination path; `null` ends the story, omitted auto-advances. */
+  target?: string | null;
+  /** Submitted values by variable name. */
+  inputs?: Scope;
+}
+
 /** Raw result data accepted from a prompt: explicit fields or form data. */
-export type PromptResultData = { target?: string | null; inputs?: Scope } | FormData;
+export type PromptResultData = PromptData | FormData;
 
 /**
  * Normalised result returned by the prompt function after each render.
@@ -62,8 +70,8 @@ export type StoryPrompt = (props: PromptProps) => Promise<PromptResult>;
 /** Options for interactive playback. */
 export interface PlayOptions extends RenderOptions {
   /**
-   * Arbitrary host-provided objects made available to every section hook as
-   * {@link HookParam.env}. Defaults to an empty object.
+   * Arbitrary host-provided objects made available to every section module
+   * hook as {@link HookParam.env}. Defaults to an empty object.
    */
   env?: Env;
   /** Log the current path and merged scope before each render. */
@@ -84,7 +92,7 @@ function parseInput(type: InputType, text: string | null) {
   }
 }
 
-function parseFormData(formData: FormData, { inputs }: Pick<RenderResult, "inputs">) {
+function parseFormData(formData: FormData, { inputs }: Pick<RenderResult, "inputs">): PromptData {
   const rawTarget = formData.get("@target") as string;
   const target = formData.has("@target") ? rawTarget || null : undefined;
   const parsedInputs = Object.fromEntries(
@@ -290,7 +298,7 @@ export class StorySession {
       throw new StorySessionAbortError(rawResult.reason);
     }
 
-    let result: { target?: string | null; inputs?: Scope };
+    let result: PromptData;
     if (!rawResult.data) {
       result = { target: undefined, inputs: undefined };
     } else if (rawResult.data instanceof FormData) {
@@ -320,8 +328,8 @@ export class StorySession {
   }
 
   /**
-   * Invokes a section hook with the section's layered scope bound as `this`,
-   * and the same scope plus the session env merged into its param.
+   * Invokes a section module hook with the section's layered scope bound as
+   * `this`, and the same scope plus the session env merged into its param.
    */
   private invokeHook<P extends HookParam, R>(
     path: string[],
@@ -350,15 +358,15 @@ export class StorySession {
       this.data.scopes[pathKey] = {};
     }
 
-    if (section.hooks.data) {
-      const result = await this.invokeHook(path, section.hooks.data, {});
+    if (section.module.data) {
+      const result = await this.invokeHook(path, section.module.data, {});
       if (result) {
         Object.assign(this.data.scopes[pathKey], result);
       }
     }
 
-    if (section.hooks.onEnter) {
-      await this.invokeHook(path, section.hooks.onEnter, {});
+    if (section.module.onEnter) {
+      await this.invokeHook(path, section.module.onEnter, {});
     }
   }
 
@@ -386,8 +394,8 @@ export class StorySession {
   /** Fire onLeave for a single section. */
   private async leaveSection(path: string[], targetPath: string[] | null): Promise<void> {
     const section = this.story.root.walk(path);
-    if (section?.hooks.onLeave) {
-      await this.invokeHook(path, section.hooks.onLeave, { target: targetPath ? targetPath.join(".") : null });
+    if (section?.module.onLeave) {
+      await this.invokeHook(path, section.module.onLeave, { target: targetPath ? targetPath.join(".") : null });
     }
   }
 

@@ -1,5 +1,8 @@
 import { createElementHtml, type HtmlAttrs } from "../utils/html.js";
 
+/** Output format produced by a render adapter. */
+export type OutputFormat = "markdown" | "html";
+
 /** Type indicator for input fields. */
 export type InputType = "string" | "number" | "boolean";
 
@@ -43,10 +46,10 @@ export interface HelperParam {
 
 /** Read-only rendering context passed to every custom helper. */
 export interface HelperContext {
-  /** Merged scope of the Section being rendered. Read-only: state changes belong in hooks. */
+  /** Merged scope of the Section being rendered. Read-only: state changes belong in section module hooks. */
   scope: Readonly<Record<string, unknown>>;
   /** Output format of the active adapter. */
-  format: "markdown" | "html";
+  format: OutputFormat;
   /** Escapes a value for the active format. */
   escape(value: unknown): string;
 }
@@ -69,14 +72,18 @@ export type HelperOutput =
  * A custom Handlebars helper.
  *
  * Runs synchronously — returning a promise renders as `[object Promise]`.
- * Anything asynchronous has to be prepared by the host or by a section hook.
+ * Anything asynchronous has to be prepared by the host or by a section module
+ * hook.
  */
 export type HelperFn = (param: HelperParam, context: HelperContext) => HelperOutput;
+
+/** Custom helpers by the name templates call them by. */
+export type HelperMap = Record<string, HelperFn>;
 
 /** Presentation layer for one output format. */
 export interface RenderAdapter {
   /** Whether to convert Markdown to HTML. */
-  format: "markdown" | "html";
+  format: OutputFormat;
   /** Renders the built-in controls. */
   controls: Controls;
 }

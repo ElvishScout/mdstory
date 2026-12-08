@@ -5,7 +5,7 @@ import open, { apps } from "open";
 import { parseStorySource, TemplateOptions } from "../../index.js";
 import { parseKeyValuePairs, injectTemplateData } from "../../utils/index.js";
 
-export interface BuildOptions {
+export interface BuildCommandOptions {
   output?: string;
   template?: string;
   templateOptions?: Record<string, string>;
@@ -13,7 +13,7 @@ export interface BuildOptions {
   debug?: boolean;
 }
 
-export async function buildCommand(storyPath: string, options: BuildOptions): Promise<void> {
+export async function buildCommand(storyPath: string, options: BuildCommandOptions): Promise<void> {
   // Parse the story to a serializable structure
   const resolvedPath = path.resolve(storyPath);
   const source = await fs.readFile(resolvedPath, "utf-8");

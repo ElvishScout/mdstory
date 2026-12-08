@@ -5,7 +5,7 @@ import type { Section } from "../../core/section.js";
 const require = createRequire(import.meta.url);
 const { wordsCount } = require("words-count") as { wordsCount: (text: string) => number };
 
-export interface OverviewOptions {
+export interface OverviewCommandOptions {
   /** Show cumulative word counts. Default: false. */
   words?: boolean;
   /** Show explicit `#id` suffixes. Default: false. */
@@ -45,7 +45,7 @@ function formatWordCount(count: number): string {
   return count.toLocaleString();
 }
 
-export async function overviewCommand(storyPath: string, options: OverviewOptions = {}): Promise<void> {
+export async function overviewCommand(storyPath: string, options: OverviewCommandOptions = {}): Promise<void> {
   const showWords = options.words ?? false;
   const showIds = options.ids ?? false;
   const maxDepth = options.depth;

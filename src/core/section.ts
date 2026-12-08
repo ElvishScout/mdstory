@@ -1,5 +1,5 @@
-import type { Env, Scope } from "./definitions.js";
-import type { HelperFn } from "./adapter.js";
+import type { Env, MaybePromise, Scope } from "./definitions.js";
+import type { HelperMap } from "./adapter.js";
 import { renderTemplate } from "./renderer.js";
 import type { RenderOptions, RenderResult } from "./renderer.js";
 import type { ParsedSection } from "./parser.js";
@@ -7,14 +7,11 @@ import { mergeScripts } from "../utils/index.js";
 
 export type { ParsedSection } from "./parser.js";
 
-/** Return type of section lifecycle hooks: a value or a promise of it. */
-export type HookResult<T = void> = T | Promise<T>;
-
 /**
- * Parameters passed to section lifecycle hooks.
+ * Parameters shared by every section module hook.
  *
  * The layered scope for the current section is available both as
- * {@link HookParam.scope} and as the hook's `this` (see {@link SectionHooks})
+ * {@link HookParam.scope} and as the hook's `this` (see {@link SectionModule})
  * — both refer to the same object.
  */
 export interface HookParam {
@@ -31,6 +28,22 @@ export interface HookParam {
   env: Env;
 }
 
+/**
+ * Parameters passed to the `data` hook.
+ *
+ * Identical to {@link HookParam} today; declared separately so every hook has
+ * a named parameter shape of its own.
+ */
+export interface DataHookParam extends HookParam {}
+
+/**
+ * Parameters passed to the `onEnter` hook.
+ *
+ * Identical to {@link HookParam} today; declared separately so every hook has
+ * a named parameter shape of its own.
+ */
+export interface EnterHookParam extends HookParam {}
+
 /** Parameters passed to the `onLeave` hook. */
 export interface LeaveHookParam extends HookParam {
   /** Dot-separated path of the navigation target, or `null` if the story is ending. */
@@ -38,7 +51,9 @@ export interface LeaveHookParam extends HookParam {
 }
 
 /**
- * Section-level lifecycle hooks — unified, no globals/locals distinction.
+ * The default export of a Section's `<script>` blocks: the lifecycle hooks
+ * (`data` / `onEnter` / `onLeave`) plus the custom `helpers` visible to this
+ * Section and its descendants.
  *
  * Each hook is invoked with the section's layered scope bound as `this`
  * (reads cascade up to ancestors; writes go to the owning layer), so hooks
@@ -46,13 +61,15 @@ export interface LeaveHookParam extends HookParam {
  * The same scope is also passed as {@link HookParam.scope} for hooks that
  * prefer destructuring the parameter (e.g. arrow functions).
  */
-export interface SectionHooks {
+export interface SectionModule {
   /** Returns variables that take effect within this section's scope and cascade to descendants. */
-  data?: (this: Scope, param: HookParam) => HookResult<Scope | undefined>;
+  data?: (this: Scope, param: DataHookParam) => MaybePromise<Scope | undefined>;
   /** Called when the section is entered, after `data` has been applied. */
-  onEnter?: (this: Scope, param: HookParam) => HookResult;
+  onEnter?: (this: Scope, param: EnterHookParam) => MaybePromise;
   /** Called when the section is left, before navigating to `target`. */
-  onLeave?: (this: Scope, param: LeaveHookParam) => HookResult;
+  onLeave?: (this: Scope, param: LeaveHookParam) => MaybePromise;
+  /** Custom helpers declared by this section; visible to this section and its descendants. */
+  helpers?: HelperMap;
 }
 
 /** Structured representation of a section for runtime construction. */
@@ -65,10 +82,8 @@ export interface SectionInit {
   template?: string;
   /** Stylesheets scoped to this section. */
   stylesheets?: string[];
-  /** Lifecycle hooks for this section. */
-  hooks?: SectionHooks;
-  /** Custom helpers declared by this section's script; visible to this section and its descendants. */
-  helpers?: Record<string, HelperFn>;
+  /** Module exported by this section's `<script>` blocks. */
+  module?: SectionModule;
   /** Nested child sections. */
   children: Section[];
 }
@@ -83,22 +98,19 @@ export class Section {
   template: string;
   /** Stylesheets scoped to this section. */
   stylesheets: string[];
-  /** Lifecycle hooks for this section. */
-  hooks: SectionHooks;
-  /** Custom helpers declared by this section's script; visible to this section and its descendants. */
-  helpers: Record<string, HelperFn>;
+  /** Module exported by this section's `<script>` blocks. */
+  module: SectionModule;
   /** Nested child sections. */
   children: Section[];
   /** Parent section, or `null` for the root. */
   parent: Section | null;
 
-  constructor({ id, title, template, stylesheets, hooks, helpers, children }: SectionInit, parent?: Section | null) {
+  constructor({ id, title, template, stylesheets, module, children }: SectionInit, parent?: Section | null) {
     this.id = id;
     this.title = title ?? "";
     this.template = template ?? "";
     this.stylesheets = stylesheets ?? [];
-    this.hooks = hooks ?? {};
-    this.helpers = helpers ?? {};
+    this.module = module ?? {};
     this.children = children;
     this.parent = parent ?? null;
 
@@ -112,10 +124,9 @@ export class Section {
   static async fromParsed(parsed: ParsedSection, parentPath?: string[]): Promise<Section> {
     // Root scripts use no sectionPath so module IDs match parser validation,
     // avoiding double execution via ES module cache dedup.
-    const merged = parentPath
+    const sectionModule = parentPath
       ? await mergeScripts(parsed.scripts, [...parentPath, parsed.id])
       : await mergeScripts(parsed.scripts);
-    const { helpers, ...hooks } = merged as SectionHooks & { helpers?: Record<string, HelperFn> };
     const children = await Promise.all(
       parsed.children.map((child) => Section.fromParsed(child, parentPath ? [...parentPath, parsed.id] : [parsed.id])),
     );
@@ -124,8 +135,7 @@ export class Section {
       title: parsed.title,
       template: parsed.template,
       stylesheets: parsed.stylesheets,
-      hooks,
-      helpers,
+      module: sectionModule,
       children,
     });
   }
@@ -135,14 +145,14 @@ export class Section {
    * the nearest declaration winning. They also shadow host helpers passed
    * through {@link RenderOptions.helpers}.
    */
-  private visibleHelpers(): Record<string, HelperFn> {
+  private visibleHelpers(): HelperMap {
     const chain: Section[] = [];
     for (let current: Section | null = this; current; current = current.parent) {
       chain.unshift(current);
     }
-    const helpers: Record<string, HelperFn> = {};
+    const helpers: HelperMap = {};
     for (const section of chain) {
-      Object.assign(helpers, section.helpers);
+      Object.assign(helpers, section.module.helpers);
     }
     return helpers;
   }

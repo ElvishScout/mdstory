@@ -210,10 +210,10 @@ describe("mergeScripts", () => {
   });
 
   it("merges default exports from multiple scripts", async () => {
-    const result = (await mergeScripts([
-      "export default { a: 1 };",
-      "export default { b: 2 };",
-    ])) as Record<string, unknown>;
+    const result = (await mergeScripts(["export default { a: 1 };", "export default { b: 2 };"])) as unknown as Record<
+      string,
+      unknown
+    >;
     expect(result).toEqual({ a: 1, b: 2 });
   });
 
@@ -225,11 +225,11 @@ describe("mergeScripts", () => {
         get: () => count,
       };
     `;
-    const first = (await mergeScripts([script], ["chapter", "1"])) as {
+    const first = (await mergeScripts([script], ["chapter", "1"])) as unknown as {
       inc: () => void;
       get: () => number;
     };
-    const second = (await mergeScripts([script], ["chapter", "2"])) as {
+    const second = (await mergeScripts([script], ["chapter", "2"])) as unknown as {
       inc: () => void;
       get: () => number;
     };
