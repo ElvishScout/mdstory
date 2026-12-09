@@ -1,12 +1,12 @@
 import { z } from "zod";
 import mime from "mime/lite";
 
-import type { HelperMap } from "./adapter.js";
+import type { HelperFn, HelperMap } from "./adapter.js";
 import type { Scope } from "./definitions.js";
 import type { SectionModule } from "./section.js";
 
 /** Runtime validator for {@link Scope}. */
-export const ScopeSchema: z.ZodType<Scope> = z.record(z.any());
+export const ScopeSchema: z.ZodType<Scope> = z.record(z.string(), z.any());
 
 const AssetObjectSchema = z.object({
   url: z.string(),
@@ -20,7 +20,7 @@ export const AssetSchema = z.union([
   }),
   AssetObjectSchema,
 ]);
-export const AssetsSchema = z.record(AssetSchema);
+export const AssetsSchema = z.record(z.string(), AssetSchema);
 export const MetadataSchema = z.object({
   title: z.string().optional(),
   author: z.string().optional(),
@@ -37,7 +37,10 @@ export type Assets = z.infer<typeof AssetsSchema>;
 export type Metadata = z.infer<typeof MetadataSchema>;
 
 /** Runtime validator for {@link HelperMap}. */
-export const HelperMapSchema = z.record(z.function()) as z.ZodType<HelperMap>;
+export const HelperMapSchema = z.record(
+  z.string(),
+  z.custom<HelperFn>((value) => typeof value === "function"),
+) as z.ZodType<HelperMap>;
 
 /** Runtime validator for {@link SectionModule}. */
 export const SectionModuleSchema = z
