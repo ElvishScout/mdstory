@@ -30,6 +30,7 @@
     "build": "tsc -b",
     "build:templates": "node templates/build.cjs",
     "build:all": "npm run build && npm run build:templates",
+    "prepare": "npm run build:all",
     "cli": "node ./dist/cli/index.js",
     "test": "vitest run",
     "test:watch": "vitest"
