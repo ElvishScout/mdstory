@@ -4,29 +4,13 @@ title: MdStory
 
 ## 📖 MdStory
 
-<script>
-  export default {
-    data() {
-      return {
-        replacedText: JSON.stringify(window.PARSED_STORY),
-      }
-    }
-  }
-</script>
+This is the placeholder story. It is shown while no story data is injected, i.e. when the template runs in dev mode.
 
-Your story JSON is not yet injected. Use one of the methods below to get started.
-
-**CLI**
-
-Build from a Markdown file:
+Edit `placeholder.md` to preview the template, or build a real story:
 
 ```shell
 npx mdstory build story.md
 ```
-
-**Manual**
-
-Replace `{{{replacedText}}}` in this HTML file with your parsed story JSON.
 
 {{linebreak 2}}
 
