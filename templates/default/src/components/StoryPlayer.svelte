@@ -84,6 +84,18 @@
       });
   }
 
+  // Scroll the latest scene to the top of this document only.
+  // scrollIntoView() scrolls every scrollable ancestor, including the page that
+  // hosts this story when it is embedded in an iframe, so it is not used here.
+  function scrollToLatestScene() {
+    if (!lastSceneRef) {
+      return;
+    }
+
+    const top = window.scrollY + lastSceneRef.getBoundingClientRect().top;
+    window.scrollTo({ top, behavior: "smooth" });
+  }
+
   // Scroll to latest scene + play cover animation when scenes change
   $effect(() => {
     if (!messageGroups.length) {
@@ -92,9 +104,7 @@
 
     tick().then(() => {
       // Scroll the latest scene into view
-      if (lastSceneRef) {
-        lastSceneRef.scrollIntoView({ behavior: "smooth", block: "start" });
-      }
+      scrollToLatestScene();
 
       // Animate the cover overlay on the latest scene
       if (lastCoverRef) {
