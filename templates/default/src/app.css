@@ -69,4 +69,17 @@
   .scene button:disabled {
     @apply text-indigo-600 cursor-default;
   }
+
+  .scene object {
+    max-width: 100%;
+  }
+
+  .scene figure {
+    width: fit-content;
+    max-width: 100%;
+  }
+
+  .scene figure figcaption {
+    text-align: center;
+  }
 }
