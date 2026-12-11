@@ -6,7 +6,7 @@ import { svelte } from "@sveltejs/vite-plugin-svelte";
 import tailwindcss from "@tailwindcss/vite";
 import { viteSingleFile } from "vite-plugin-singlefile";
 
-import { parseStorySource } from "../../src/index.ts";
+import { parseStorySource, compileStory } from "../../src/index.ts";
 
 const placeholderFile = path.resolve(__dirname, "placeholder.md");
 
@@ -19,9 +19,9 @@ function placeholderStory(): Plugin {
     name: "placeholder-story",
     async transformIndexHtml() {
       const source = await fs.readFile(placeholderFile, "utf-8");
-      const parsedStory = await parseStorySource(source, { format: "html" });
+      const compiledStory = compileStory(await parseStorySource(source), { format: "html" });
       // 与 injectTemplateData 一致：转义 `<`，避免 JSON 提前结束 <script>
-      const data = JSON.stringify({ parsedStory }).replace(/</g, "\\u003c");
+      const data = JSON.stringify({ compiledStory }).replace(/</g, "\\u003c");
       return [
         {
           tag: "script",

@@ -25,11 +25,11 @@ function countWords(text: string): number {
  * Compute cumulative word counts for every section in a single bottom-up pass.
  * Returns a map from ParsedSection → cumulative word count.
  */
-function computeWordCounts(root: ParsedSection, templates: WeakMap<ParsedSection, string>): WeakMap<ParsedSection, number> {
+function computeWordCounts(root: ParsedSection): WeakMap<ParsedSection, number> {
   const counts = new WeakMap<ParsedSection, number>();
 
   function walk(section: ParsedSection): number {
-    let count = countWords(templates.get(section) ?? "");
+    let count = countWords(section.template);
     for (const child of section.children) {
       count += walk(child);
     }
@@ -51,20 +51,14 @@ export async function overviewCommand(storyPath: string, options: OverviewComman
   const showIds = options.showIds ?? false;
   const maxDepth = options.depth;
 
-  // Parsed sections only carry precompiled templates, so the raw bodies are
-  // collected through the parser's visitor to count words on. Compilation is
-  // skipped: a story with a broken template still lists fine here.
+  // Parsing alone is enough here: it leaves the section bodies as written, so
+  // a story with a broken template still lists fine.
   const normalizedPath = await normalizePath(storyPath);
   const source = await loadSource(normalizedPath);
-  const templates = new WeakMap<ParsedSection, string>();
-  const { metadata, root } = await parseStorySource(source, {
-    base: normalizedPath,
-    precompile: false,
-    onTemplate: (template, section) => templates.set(section, template),
-  });
+  const { metadata, root } = await parseStorySource(source, { base: normalizedPath });
 
   // Compute all word counts once
-  const wordCounts = showWords ? computeWordCounts(root, templates) : null;
+  const wordCounts = showWords ? computeWordCounts(root) : null;
 
   // Print story title (with total word count if enabled)
   const title = metadata.title ?? root.title;

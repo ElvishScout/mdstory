@@ -2,10 +2,10 @@ import type { Env, MaybePromise, Scope } from "./definitions.js";
 import type { HelperMap } from "./adapter.js";
 import { renderTemplate } from "./renderer.js";
 import type { RenderOptions, RenderResult } from "./renderer.js";
-import type { ParsedSection, PrecompiledTemplate } from "./parser.js";
+import type { CompiledSection, CompiledTemplate } from "./compiler.js";
 import { mergeScripts } from "../utils/index.js";
 
-export type { ParsedSection } from "./parser.js";
+export type { CompiledSection } from "./compiler.js";
 
 /**
  * Parameters shared by every section module hook.
@@ -79,7 +79,7 @@ export interface SectionInit {
   /** Heading title text. */
   title?: string;
   /** Template precompiled for the output format the section will be rendered with. */
-  precompiled: PrecompiledTemplate;
+  template: CompiledTemplate;
   /** Stylesheets scoped to this section. */
   stylesheets?: string[];
   /** Module exported by this section's `<script>` blocks. */
@@ -95,7 +95,7 @@ export class Section {
   /** Heading title text (empty for the root section). */
   title: string;
   /** Template precompiled for the output format the section will be rendered with. */
-  precompiled: PrecompiledTemplate;
+  template: CompiledTemplate;
   /** Stylesheets scoped to this section. */
   stylesheets: string[];
   /** Module exported by this section's `<script>` blocks. */
@@ -105,10 +105,10 @@ export class Section {
   /** Parent section, or `null` for the root. */
   parent: Section | null;
 
-  constructor({ id, title, precompiled, stylesheets, module, children }: SectionInit, parent?: Section | null) {
+  constructor({ id, title, template, stylesheets, module, children }: SectionInit, parent?: Section | null) {
     this.id = id;
     this.title = title ?? "";
-    this.precompiled = precompiled;
+    this.template = template;
     this.stylesheets = stylesheets ?? [];
     this.module = module ?? {};
     this.children = children;
@@ -120,18 +120,18 @@ export class Section {
     }
   }
 
-  /** Construct a Section tree recursively from parser output. */
-  static async fromParsed(parsed: ParsedSection, path?: string[]): Promise<Section> {
+  /** Construct a Section tree recursively from compiler output. */
+  static async fromCompiled(section: CompiledSection, path?: string[]): Promise<Section> {
     // Root scripts use no sectionPath so module IDs match parser validation,
     // avoiding double execution via ES module cache dedup.
-    const sectionModule = await mergeScripts(parsed.scripts, path);
-    const childPath = [...(path ?? []), parsed.id];
-    const children = await Promise.all(parsed.children.map((child) => Section.fromParsed(child, childPath)));
+    const sectionModule = await mergeScripts(section.scripts, path);
+    const childPath = [...(path ?? []), section.id];
+    const children = await Promise.all(section.children.map((child) => Section.fromCompiled(child, childPath)));
     return new Section({
-      id: parsed.id,
-      title: parsed.title,
-      precompiled: parsed.precompiled,
-      stylesheets: parsed.stylesheets,
+      id: section.id,
+      title: section.title,
+      template: section.template,
+      stylesheets: section.stylesheets,
       module: sectionModule,
       children,
     });
@@ -156,7 +156,7 @@ export class Section {
 
   /** Renders the section template with the given scope and render options. */
   render(scope: Scope, options: RenderOptions = {}): RenderResult {
-    return renderTemplate(this.precompiled, scope, {
+    return renderTemplate(this.template, scope, {
       ...options,
       helpers: { ...options.helpers, ...this.visibleHelpers() },
     });

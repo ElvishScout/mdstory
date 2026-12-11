@@ -1,7 +1,8 @@
 import { describe, it, expect, afterEach, vi } from "vitest";
 import { parseStorySource } from "../src/core/parser.js";
-import { Story, fromParsed, useInjected } from "../src/core/story.js";
-import type { ParsedStory } from "../src/core/parser.js";
+import { Story, fromCompiled, useInjected } from "../src/core/story.js";
+import { compileStory } from "../src/core/compiler.js";
+import type { CompiledStory } from "../src/core/compiler.js";
 import type { TemplateData } from "../src/utils/template.js";
 import { drive } from "./drive.js";
 
@@ -36,8 +37,8 @@ afterEach(() => {
   vi.restoreAllMocks();
 });
 
-async function parsed(): Promise<ParsedStory> {
-  return parseStorySource(SOURCE, { base: "/test/story.md" });
+async function compiled(): Promise<CompiledStory> {
+  return compileStory(await parseStorySource(SOURCE, { base: "/test/story.md" }));
 }
 
 /** Plays a story to its end, optionally forcing `PlayOptions.debug`. */
@@ -64,14 +65,14 @@ describe("useInjected", () => {
     await expect(useInjected()).rejects.toThrow(/No story has been injected/);
   });
 
-  it("throws when the injected data carries no parsed story", async () => {
-    // 故意构造缺 parsedStory 的注入数据
+  it("throws when the injected data carries no compiled story", async () => {
+    // 故意构造缺 compiledStory 的注入数据
     globals.MDSTORY = { options: { showHeader: true } } as unknown as TemplateData;
     await expect(useInjected()).rejects.toThrow(/No story has been injected/);
   });
 
-  it("builds a story from the injected parsed story", async () => {
-    globals.MDSTORY = { parsedStory: await parsed() };
+  it("builds a story from the injected compiled story", async () => {
+    globals.MDSTORY = { compiledStory: await compiled() };
 
     const { story } = await useInjected();
 
@@ -81,7 +82,7 @@ describe("useInjected", () => {
   });
 
   it("returns the injected options", async () => {
-    globals.MDSTORY = { parsedStory: await parsed(), options: { showHeader: true, count: 42 } };
+    globals.MDSTORY = { compiledStory: await compiled(), options: { showHeader: true, count: 42 } };
 
     const { options } = await useInjected();
 
@@ -89,7 +90,7 @@ describe("useInjected", () => {
   });
 
   it("returns empty options when none were injected", async () => {
-    globals.MDSTORY = { parsedStory: await parsed() };
+    globals.MDSTORY = { compiledStory: await compiled() };
 
     const { options } = await useInjected();
 
@@ -97,7 +98,7 @@ describe("useInjected", () => {
   });
 
   it("works without a location, i.e. without URL parameters", async () => {
-    globals.MDSTORY = { parsedStory: await parsed(), options: { showHeader: true } };
+    globals.MDSTORY = { compiledStory: await compiled(), options: { showHeader: true } };
 
     const { options } = await useInjected();
 
@@ -105,7 +106,7 @@ describe("useInjected", () => {
   });
 
   it("lets URL query parameters override the injected options", async () => {
-    globals.MDSTORY = { parsedStory: await parsed(), options: { showHeader: true, count: 42 } };
+    globals.MDSTORY = { compiledStory: await compiled(), options: { showHeader: true, count: 42 } };
     globals.location = { search: "?showHeader=false&name=hello" };
 
     const { options } = await useInjected();
@@ -114,7 +115,7 @@ describe("useInjected", () => {
   });
 
   it("camel-cases and nests keys coming from the URL", async () => {
-    globals.MDSTORY = { parsedStory: await parsed() };
+    globals.MDSTORY = { compiledStory: await compiled() };
     globals.location = { search: "?show-header=false&theme.dark=true&items.0=a" };
 
     const { options } = await useInjected();
@@ -124,7 +125,7 @@ describe("useInjected", () => {
 
   it("keeps the injected options untouched", async () => {
     const injected = { showHeader: true, nested: { keep: 1 } };
-    globals.MDSTORY = { parsedStory: await parsed(), options: injected };
+    globals.MDSTORY = { compiledStory: await compiled(), options: injected };
     globals.location = { search: "?showHeader=false&nested.keep=2" };
 
     const { options } = await useInjected();
@@ -135,7 +136,7 @@ describe("useInjected", () => {
   });
 
   it("ignores an empty query string", async () => {
-    globals.MDSTORY = { parsedStory: await parsed(), options: { showHeader: true } };
+    globals.MDSTORY = { compiledStory: await compiled(), options: { showHeader: true } };
     globals.location = { search: "" };
 
     const { options } = await useInjected();
@@ -150,7 +151,7 @@ describe("useInjected", () => {
 
 describe("injected debug flag", () => {
   it("logs before each render when the injected flag is true", async () => {
-    globals.MDSTORY = { parsedStory: await parsed(), debug: true };
+    globals.MDSTORY = { compiledStory: await compiled(), debug: true };
     vi.spyOn(console, "log").mockImplementation(() => {});
 
     await play((await useInjected()).story);
@@ -159,7 +160,7 @@ describe("injected debug flag", () => {
   });
 
   it("stays silent when the injected flag is false", async () => {
-    globals.MDSTORY = { parsedStory: await parsed(), debug: false };
+    globals.MDSTORY = { compiledStory: await compiled(), debug: false };
     vi.spyOn(console, "log").mockImplementation(() => {});
 
     await play((await useInjected()).story);
@@ -168,7 +169,7 @@ describe("injected debug flag", () => {
   });
 
   it("stays silent when no flag was injected", async () => {
-    globals.MDSTORY = { parsedStory: await parsed() };
+    globals.MDSTORY = { compiledStory: await compiled() };
     vi.spyOn(console, "log").mockImplementation(() => {});
 
     await play((await useInjected()).story);
@@ -177,7 +178,7 @@ describe("injected debug flag", () => {
   });
 
   it("honours an explicit debug: true over an injected false", async () => {
-    globals.MDSTORY = { parsedStory: await parsed(), debug: false };
+    globals.MDSTORY = { compiledStory: await compiled(), debug: false };
     vi.spyOn(console, "log").mockImplementation(() => {});
 
     await play((await useInjected()).story, true);
@@ -186,7 +187,7 @@ describe("injected debug flag", () => {
   });
 
   it("honours an explicit debug: false over an injected true", async () => {
-    globals.MDSTORY = { parsedStory: await parsed(), debug: true };
+    globals.MDSTORY = { compiledStory: await compiled(), debug: true };
     vi.spyOn(console, "log").mockImplementation(() => {});
 
     await play((await useInjected()).story, false);
@@ -195,10 +196,10 @@ describe("injected debug flag", () => {
   });
 
   it("applies to stories that were not created from the injected data", async () => {
-    globals.MDSTORY = { parsedStory: await parsed(), debug: true };
+    globals.MDSTORY = { compiledStory: await compiled(), debug: true };
     vi.spyOn(console, "log").mockImplementation(() => {});
 
-    await play(await fromParsed(await parsed()));
+    await play(await fromCompiled(await compiled()));
 
     expect(debugLogs().some(([message]) => message === "--- [debug] path:")).toBe(true);
   });
@@ -210,11 +211,11 @@ describe("injected debug flag", () => {
 
 describe("html playback", () => {
   it("renders markdown to HTML across a whole play loop", async () => {
-    const story = await fromParsed(
-      await parseStorySource("# Start\n\nHello **world**\n\n{{#nav null}}End{{/nav}}", {
-        base: "/test/story.md",
-        format: "html",
-      }),
+    const story = await fromCompiled(
+      compileStory(
+        await parseStorySource("# Start\n\nHello **world**\n\n{{#nav null}}End{{/nav}}", { base: "/test/story.md" }),
+        { format: "html" },
+      ),
     );
 
     const steps = await drive(story.play({ adapter: "html" }), () => ({ type: "continue" as const }));

@@ -3,7 +3,7 @@ import { parseKeyValuePairs } from "../src/utils/object.js";
 import { StableIdGenerator } from "../src/utils/id.js";
 import { mergeScripts } from "../src/utils/script.js";
 import { injectTemplateData, type TemplateData } from "../src/utils/template.js";
-import type { ParsedStory } from "../src/core/parser.js";
+import type { CompiledStory } from "../src/core/compiler.js";
 
 // ---------------------------------------------------------------------------
 // StableIdGenerator unit tests
@@ -254,12 +254,12 @@ describe("mergeScripts", () => {
 describe("injectTemplateData", () => {
   const template = `<html><head><meta charset="UTF-8" /></head><body></body></html>`;
 
-  const story: ParsedStory = {
+  const story: CompiledStory = {
     metadata: { title: "Test" },
     root: {
       id: "root",
       title: "",
-      precompiled: { format: "markdown", source: "Hello" },
+      template: { format: "markdown", source: "Hello" },
       stylesheets: [],
       scripts: [],
       children: [],
@@ -283,53 +283,53 @@ describe("injectTemplateData", () => {
   }
 
   function injectInto(source: string): string {
-    return injectTemplateData(source, { parsedStory: story });
+    return injectTemplateData(source, { compiledStory: story });
   }
 
   it("assigns the data to window.MDSTORY", () => {
-    const data: TemplateData = { parsedStory: story, options: { showHeader: true }, debug: true };
+    const data: TemplateData = { compiledStory: story, options: { showHeader: true }, debug: true };
     const window = evaluate(injectTemplateData(template, data));
     expect(window.MDSTORY).toEqual(data);
   });
 
   it("omits options and debug when they are not provided", () => {
-    const window = evaluate(injectTemplateData(template, { parsedStory: story }));
-    expect(window.MDSTORY).toEqual({ parsedStory: story });
+    const window = evaluate(injectTemplateData(template, { compiledStory: story }));
+    expect(window.MDSTORY).toEqual({ compiledStory: story });
   });
 
   it("keeps replacement patterns in the story text literal", () => {
-    const tricky: ParsedStory = {
+    const tricky: CompiledStory = {
       ...story,
-      root: { ...story.root, precompiled: { format: "markdown", source: "cost $& and $` and $' and $1" } },
+      root: { ...story.root, template: { format: "markdown", source: "cost $& and $` and $' and $1" } },
     };
-    const window = evaluate(injectTemplateData(template, { parsedStory: tricky }));
-    expect((window.MDSTORY as TemplateData).parsedStory.root.precompiled.source).toBe("cost $& and $` and $' and $1");
+    const window = evaluate(injectTemplateData(template, { compiledStory: tricky }));
+    expect((window.MDSTORY as TemplateData).compiledStory.root.template.source).toBe("cost $& and $` and $' and $1");
   });
 
   it("escapes `<` so story text cannot close the script block", () => {
-    const tricky: ParsedStory = {
+    const tricky: CompiledStory = {
       ...story,
-      root: { ...story.root, precompiled: { format: "markdown", source: "</script><!-- <b>" } },
+      root: { ...story.root, template: { format: "markdown", source: "</script><!-- <b>" } },
     };
-    const html = injectTemplateData(template, { parsedStory: tricky });
+    const html = injectTemplateData(template, { compiledStory: tricky });
     expect(html).not.toContain("</script><!--");
-    expect((evaluate(html).MDSTORY as TemplateData).parsedStory.root.precompiled.source).toBe("</script><!-- <b>");
+    expect((evaluate(html).MDSTORY as TemplateData).compiledStory.root.template.source).toBe("</script><!-- <b>");
   });
 
   it("injects a script tag just before </head>", () => {
-    const html = injectTemplateData(template, { parsedStory: story });
+    const html = injectTemplateData(template, { compiledStory: story });
     expect(html).toContain("<script>window.MDSTORY = ");
     expect(html.indexOf("<script>window.MDSTORY")).toBeGreaterThan(html.indexOf("<meta charset"));
     expect(html.indexOf("<script>window.MDSTORY")).toBeLessThan(html.indexOf("</head>"));
   });
 
   it("falls back to before <body> when there is no </head>", () => {
-    const html = injectTemplateData(`<html><body><div id="app"></div></body></html>`, { parsedStory: story });
+    const html = injectTemplateData(`<html><body><div id="app"></div></body></html>`, { compiledStory: story });
     expect(html.indexOf("<script>window.MDSTORY")).toBeLessThan(html.indexOf("<body>"));
   });
 
   it("prepends when the template has neither head nor body", () => {
-    const html = injectTemplateData(`<div id="app"></div>`, { parsedStory: story });
+    const html = injectTemplateData(`<div id="app"></div>`, { compiledStory: story });
     expect(html.startsWith("<script>window.MDSTORY = ")).toBe(true);
   });
 
@@ -393,69 +393,69 @@ describe("injectTemplateData", () => {
     const html = injectInto("");
     expect(html.startsWith("<script>window.MDSTORY = ")).toBe(true);
     expect(html.endsWith("</script>")).toBe(true);
-    expect(evaluate(html).MDSTORY).toEqual({ parsedStory: story });
+    expect(evaluate(html).MDSTORY).toEqual({ compiledStory: story });
   });
 
   it("lets the last injection win when applied twice", () => {
-    const first = { parsedStory: story };
-    const second: TemplateData = { parsedStory: { ...story, metadata: { title: "Second" } } };
+    const first = { compiledStory: story };
+    const second: TemplateData = { compiledStory: { ...story, metadata: { title: "Second" } } };
     const html = injectTemplateData(injectTemplateData(template, first), second);
-    expect((evaluate(html).MDSTORY as TemplateData).parsedStory.metadata.title).toBe("Second");
+    expect((evaluate(html).MDSTORY as TemplateData).compiledStory.metadata.title).toBe("Second");
   });
 
   // ── Payload escaping ──────────────────────────────────────────────────────
 
   it("never adds a closing script tag from the payload", () => {
-    const tricky: ParsedStory = {
+    const tricky: CompiledStory = {
       ...story,
-      root: { ...story.root, precompiled: { format: "markdown", source: `</script></SCRIPT ></script\n><!-- <script>` } },
+      root: { ...story.root, template: { format: "markdown", source: `</script></SCRIPT ></script\n><!-- <script>` } },
     };
     const source = `<html><head></head><body><script>console.log("x")</script></body></html>`;
-    const html = injectTemplateData(source, { parsedStory: tricky });
+    const html = injectTemplateData(source, { compiledStory: tricky });
     const closings = (html.match(/<\/script/gi) ?? []).length;
     expect(closings).toBe((source.match(/<\/script/gi) ?? []).length + 1);
-    expect((evaluate(html).MDSTORY as TemplateData).parsedStory.root.precompiled.source).toBe(
-      tricky.root.precompiled.source,
+    expect((evaluate(html).MDSTORY as TemplateData).compiledStory.root.template.source).toBe(
+      tricky.root.template.source,
     );
   });
 
   it("escapes U+2028 and U+2029 so the payload stays on one line", () => {
-    const tricky: ParsedStory = {
+    const tricky: CompiledStory = {
       ...story,
-      root: { ...story.root, precompiled: { format: "markdown", source: "line\u2028separator\u2029paragraph" } },
+      root: { ...story.root, template: { format: "markdown", source: "line\u2028separator\u2029paragraph" } },
     };
-    const html = injectTemplateData(template, { parsedStory: tricky });
+    const html = injectTemplateData(template, { compiledStory: tricky });
     expect(html).not.toContain("\u2028");
     expect(html).not.toContain("\u2029");
-    expect((evaluate(html).MDSTORY as TemplateData).parsedStory.root.precompiled.source).toBe(
+    expect((evaluate(html).MDSTORY as TemplateData).compiledStory.root.template.source).toBe(
       "line\u2028separator\u2029paragraph",
     );
   });
 
   it("preserves non-ASCII text", () => {
-    const tricky: ParsedStory = {
+    const tricky: CompiledStory = {
       ...story,
       metadata: { title: "📖 故事" },
-      root: { ...story.root, precompiled: { format: "markdown", source: "こんにちは — ¡hola!" } },
+      root: { ...story.root, template: { format: "markdown", source: "こんにちは — ¡hola!" } },
     };
-    const window = evaluate(injectTemplateData(template, { parsedStory: tricky }));
-    expect(window.MDSTORY).toEqual({ parsedStory: tricky });
+    const window = evaluate(injectTemplateData(template, { compiledStory: tricky }));
+    expect(window.MDSTORY).toEqual({ compiledStory: tricky });
   });
 
   it("keeps nested structures and empty objects intact", () => {
-    const tricky: ParsedStory = {
+    const tricky: CompiledStory = {
       metadata: {},
       root: {
         id: "root",
         title: "",
-        precompiled: { format: "markdown", source: "" },
+        template: { format: "markdown", source: "" },
         stylesheets: [],
         scripts: [],
         children: [
           {
             id: "a",
             title: "A",
-            precompiled: { format: "markdown", source: "a" },
+            template: { format: "markdown", source: "a" },
             stylesheets: ["b{}"],
             scripts: [],
             children: [],
@@ -463,7 +463,7 @@ describe("injectTemplateData", () => {
           {
             id: "b",
             title: "B",
-            precompiled: { format: "markdown", source: "b" },
+            template: { format: "markdown", source: "b" },
             stylesheets: [],
             scripts: ["export default {};"],
             children: [],
@@ -471,7 +471,7 @@ describe("injectTemplateData", () => {
         ],
       },
     };
-    const window = evaluate(injectTemplateData(template, { parsedStory: tricky, options: {} }));
-    expect(window.MDSTORY).toEqual({ parsedStory: tricky, options: {} });
+    const window = evaluate(injectTemplateData(template, { compiledStory: tricky, options: {} }));
+    expect(window.MDSTORY).toEqual({ compiledStory: tricky, options: {} });
   });
 });

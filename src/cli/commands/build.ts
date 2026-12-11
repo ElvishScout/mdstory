@@ -2,7 +2,7 @@ import fs from "node:fs/promises";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import open, { apps } from "open";
-import { parseStorySource, TemplateOptions } from "../../index.js";
+import { parseStorySource, compileStory, TemplateOptions } from "../../index.js";
 import { parseKeyValuePairs, injectTemplateData } from "../../utils/index.js";
 
 export interface BuildCommandOptions {
@@ -17,7 +17,7 @@ export async function buildCommand(storyPath: string, options: BuildCommandOptio
   // Parse the story to a serializable structure
   const resolvedPath = path.resolve(storyPath);
   const source = await fs.readFile(resolvedPath, "utf-8");
-  const parsedStory = await parseStorySource(source, { base: resolvedPath, format: "html" });
+  const compiledStory = compileStory(await parseStorySource(source, { base: resolvedPath }), { format: "html" });
 
   // Build template options
   const templateOptions: TemplateOptions = {
@@ -58,8 +58,8 @@ export async function buildCommand(storyPath: string, options: BuildCommandOptio
 
   const template = await fs.readFile(templatePath, "utf-8");
 
-  // Inject the parsed story, template options and debug flag into the template
-  const html = injectTemplateData(template, { parsedStory, options: templateOptions, debug: options.debug });
+  // Inject the compiled story, template options and debug flag into the template
+  const html = injectTemplateData(template, { compiledStory, options: templateOptions, debug: options.debug });
 
   // Write the output file
   const outputPath = options.output ? path.resolve(options.output) : resolvedPath.replace(/\.[^.]+$/, "") + ".html";

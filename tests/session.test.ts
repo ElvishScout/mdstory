@@ -1,6 +1,7 @@
 import { describe, it, expect } from "vitest";
 import { parseStorySource } from "../src/core/parser.js";
-import { fromParsed } from "../src/core/story.js";
+import { compileStory } from "../src/core/compiler.js";
+import { fromCompiled } from "../src/core/story.js";
 import { drive } from "./drive.js";
 
 // ---------------------------------------------------------------------------
@@ -8,8 +9,7 @@ import { drive } from "./drive.js";
 // ---------------------------------------------------------------------------
 
 async function makeStory(src: string) {
-  const parsed = await parseStorySource(src, { base: "/test/story.md" });
-  return fromParsed(parsed);
+  return fromCompiled(compileStory(await parseStorySource(src, { base: "/test/story.md" })));
 }
 
 const SCRIPT = "<script>\nexport default {};\n</script>";

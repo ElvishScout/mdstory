@@ -1,16 +1,21 @@
 import type { Assets, Metadata } from "./schema.js";
 import type { TemplateOptions } from "./definitions.js";
 import { Section } from "./section.js";
-import type { ParsedStory, ParseStoryOptions } from "./parser.js";
+import type { CompileStoryOptions, CompiledStory } from "./compiler.js";
+import type { ParseStoryOptions } from "./parser.js";
 import { parseStorySource } from "./parser.js";
+import { compileStory } from "./compiler.js";
 import { loadSource, normalizePath, parseKeyValuePairs, type TemplateData } from "../utils/index.js";
 import { StorySession } from "./session.js";
 import type { PlayOptions, StoryDecision, StorySessionSavedData, StoryStep } from "./session.js";
 
+/** Options for the helpers that parse, compile and build a story in one step. */
+export type StoryOptions = Partial<ParseStoryOptions & CompileStoryOptions>;
+
 /**
  * Story runtime containing core playback logic.
  * Wraps a root Section tree. Construct via `fromSource(source)`,
- * `fromPath(path)`, `fromParsed(parsedStory)`, `useInjected()`, or manually.
+ * `fromPath(path)`, `fromCompiled(compiledStory)`, `useInjected()`, or manually.
  */
 export class Story {
   /** Story metadata collected from front-matter. */
@@ -122,10 +127,10 @@ export class Story {
   }
 }
 
-/** Creates a Story instance from a parsed story object. */
-export async function fromParsed(parsed: ParsedStory): Promise<Story> {
-  const root = await Section.fromParsed(parsed.root);
-  return new Story(root, parsed.metadata);
+/** Creates a Story instance from a compiled story object. */
+export async function fromCompiled(compiled: CompiledStory): Promise<Story> {
+  const root = await Section.fromCompiled(compiled.root);
+  return new Story(root, compiled.metadata);
 }
 
 /** Result of {@link useInjected}. */
@@ -147,11 +152,11 @@ export interface InjectedStory<T extends TemplateOptions = TemplateOptions> {
  */
 export async function useInjected<T extends TemplateOptions = TemplateOptions>(): Promise<InjectedStory<T>> {
   const data = (globalThis as { MDSTORY?: TemplateData }).MDSTORY;
-  if (!data?.parsedStory) {
-    throw new Error("No story has been injected (window.MDSTORY.parsedStory is missing).");
+  if (!data?.compiledStory) {
+    throw new Error("No story has been injected (window.MDSTORY.compiledStory is missing).");
   }
 
-  const story = await fromParsed(data.parsedStory);
+  const story = await fromCompiled(data.compiledStory);
   const options = parseKeyValuePairs(
     new URLSearchParams(globalThis.location?.search ?? "").entries(),
     structuredClone(data.options ?? {}),
@@ -160,16 +165,14 @@ export async function useInjected<T extends TemplateOptions = TemplateOptions>()
   return { story, options: options as T };
 }
 
-/** Parses a story source string and creates a Story instance. */
-export async function fromSource(source: string, options?: Partial<ParseStoryOptions>): Promise<Story> {
-  const parsedStory = await parseStorySource(source, options);
-  return fromParsed(parsedStory);
+/** Parses and compiles a story source string, then creates a Story instance. */
+export async function fromSource(source: string, options?: StoryOptions): Promise<Story> {
+  return fromCompiled(compileStory(await parseStorySource(source, options), options));
 }
 
 /** Loads a story from a path or URL and resolves includes relative to each containing resource. */
-export async function fromPath(path: string, options?: Partial<ParseStoryOptions>): Promise<Story> {
+export async function fromPath(path: string, options?: StoryOptions): Promise<Story> {
   const normalizedPath = await normalizePath(path, options?.base);
   const source = await (options?.resolveInclude ?? loadSource)(normalizedPath);
-  const parsedStory = await parseStorySource(source, { ...options, base: normalizedPath });
-  return fromParsed(parsedStory);
+  return fromCompiled(compileStory(await parseStorySource(source, { ...options, base: normalizedPath }), options));
 }

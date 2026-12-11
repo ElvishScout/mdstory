@@ -1,8 +1,8 @@
-import Handlebars from "handlebars/runtime.js";
+import Handlebars from "handlebars/runtime";
 import type { HelperDeclareSpec, HelperOptions, TemplateDelegate as HandlebarsTemplateDelegate } from "handlebars";
 
 import type { Scope } from "./definitions.js";
-import type { PrecompiledTemplate } from "./parser.js";
+import type { CompiledTemplate } from "./compiler.js";
 import {
   assertHelperNames,
   htmlAdapter,
@@ -143,11 +143,11 @@ const delegateCache = new Map<string, HandlebarsTemplateDelegate>();
  * `Handlebars.precompile` emits a JavaScript object literal, so evaluating it
  * needs `new Function` — the runtime itself never compiles template strings.
  */
-function resolveDelegate(precompiled: PrecompiledTemplate): HandlebarsTemplateDelegate {
-  const key = `${precompiled.format}\u0000${precompiled.source}`;
+function resolveDelegate(template: CompiledTemplate): HandlebarsTemplateDelegate {
+  const key = `${template.format}\u0000${template.source}`;
   let delegate = delegateCache.get(key);
   if (!delegate) {
-    const spec = new Function(`return (${precompiled.source});`)();
+    const spec = new Function(`return (${template.source});`)();
     delegate = Handlebars.template(spec);
     delegateCache.set(key, delegate);
   }
@@ -201,15 +201,15 @@ function dropEmptyBlocks(html: string): string {
  * @throws If the template was precompiled for another format than the adapter's.
  */
 export function renderTemplate(
-  precompiled: PrecompiledTemplate,
+  template: CompiledTemplate,
   scope: Scope,
   options: RenderOptions = {},
 ): RenderResult {
   const adapter = resolveAdapter(options.adapter);
-  if (adapter.format !== precompiled.format) {
+  if (adapter.format !== template.format) {
     throw new Error(
-      `Template was precompiled for "${precompiled.format}" but the render adapter is "${adapter.format}" — ` +
-        `parse the story with { format: "${adapter.format}" }.`,
+      `Template was precompiled for "${template.format}" but the render adapter is "${adapter.format}" — ` +
+        `compile the story with { format: "${adapter.format}" }.`,
     );
   }
 
@@ -227,7 +227,7 @@ export function renderTemplate(
     ...customHelpers(options.helpers, context, inputs, navs),
   };
 
-  const rendered = resolveDelegate(precompiled)(scope, { helpers });
+  const rendered = resolveDelegate(template)(scope, { helpers });
   const text = adapter.format === "html" ? dropEmptyBlocks(sanitizeUrls(rendered)) : rendered;
 
   return { text, inputs, navs };

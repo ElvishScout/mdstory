@@ -1,10 +1,10 @@
 import type { TemplateOptions } from "../core/definitions.js";
-import type { ParsedStory } from "../core/parser.js";
+import type { CompiledStory } from "../core/compiler.js";
 
 /** Data injected into an HTML template as `window.MDSTORY`. */
 export interface TemplateData {
-  /** Parsed story to play. */
-  parsedStory: ParsedStory;
+  /** Compiled story to play. */
+  compiledStory: CompiledStory;
   /** Template options, e.g. from `mdstory build -O key=value`. */
   options?: TemplateOptions;
   /** Log the current path and merged scope before each render. */

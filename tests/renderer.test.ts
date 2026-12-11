@@ -1,6 +1,6 @@
 import { describe, it, expect } from "vitest";
 import { renderTemplate } from "../src/core/renderer.js";
-import { precompileTemplate } from "../src/core/parser.js";
+import { compileTemplate } from "../src/core/compiler.js";
 import type { RenderOptions } from "../src/core/renderer.js";
 import type { HelperFn, HelperParam, RenderAdapter } from "../src/core/adapter.js";
 import type { Scope } from "../src/core/definitions.js";
@@ -18,7 +18,7 @@ const plainAdapter: RenderAdapter = {
 function render(template: string, scope: Scope, options: RenderOptions = {}) {
   const { adapter } = options;
   const format = typeof adapter === "object" ? adapter.format : (adapter ?? "markdown");
-  return renderTemplate(precompileTemplate(template, format), scope, options);
+  return renderTemplate(compileTemplate(template, format), scope, options);
 }
 
 describe("renderTemplate built-in controls", () => {
@@ -135,16 +135,16 @@ describe("renderTemplate formats", () => {
   });
 
   it("rejects a template precompiled for another format", () => {
-    const precompiled = precompileTemplate("{{value}}", "markdown");
-    expect(() => renderTemplate(precompiled, {}, { adapter: "html" })).toThrow(/precompiled for "markdown"/);
+    const template = compileTemplate("{{value}}", "markdown");
+    expect(() => renderTemplate(template, {}, { adapter: "html" })).toThrow(/precompiled for "markdown"/);
   });
 
   it("does not serve a stale delegate when a precompiled template is mutated", () => {
-    const precompiled = precompileTemplate("{{value}}", "html");
-    expect(renderTemplate(precompiled, { value: "<b>" }, { adapter: "html" }).text).toContain("&lt;b&gt;");
+    const template = compileTemplate("{{value}}", "html");
+    expect(renderTemplate(template, { value: "<b>" }, { adapter: "html" }).text).toContain("&lt;b&gt;");
 
-    Object.assign(precompiled, precompileTemplate("{{value}}", "markdown"));
-    expect(renderTemplate(precompiled, { value: "<b>" }, { adapter: "markdown" }).text).toBe("<b>");
+    Object.assign(template, compileTemplate("{{value}}", "markdown"));
+    expect(renderTemplate(template, { value: "<b>" }, { adapter: "markdown" }).text).toBe("<b>");
   });
 });
 

@@ -1,10 +1,11 @@
 import { describe, it, expect } from "vitest";
 import { parseStorySource } from "../src/core/parser.js";
-import { fromParsed } from "../src/core/story.js";
+import { compileStory } from "../src/core/compiler.js";
+import { fromCompiled } from "../src/core/story.js";
 import { drive } from "./drive.js";
 
 async function makeStory(src: string) {
-  return fromParsed(await parseStorySource(src, { base: "/test/story.md" }));
+  return fromCompiled(compileStory(await parseStorySource(src, { base: "/test/story.md" })));
 }
 
 const SHOUT = `<script>
