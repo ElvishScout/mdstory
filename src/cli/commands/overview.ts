@@ -52,12 +52,14 @@ export async function overviewCommand(storyPath: string, options: OverviewComman
   const maxDepth = options.depth;
 
   // Parsed sections only carry precompiled templates, so the raw bodies are
-  // collected through the parser's visitor to count words on.
+  // collected through the parser's visitor to count words on. Compilation is
+  // skipped: a story with a broken template still lists fine here.
   const normalizedPath = await normalizePath(storyPath);
   const source = await loadSource(normalizedPath);
   const templates = new WeakMap<ParsedSection, string>();
   const { metadata, root } = await parseStorySource(source, {
     base: normalizedPath,
+    precompile: false,
     onTemplate: (template, section) => templates.set(section, template),
   });
 

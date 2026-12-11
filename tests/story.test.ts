@@ -203,3 +203,25 @@ describe("injected debug flag", () => {
     expect(debugLogs().some(([message]) => message === "--- [debug] path:")).toBe(true);
   });
 });
+
+// ---------------------------------------------------------------------------
+// html playback
+// ---------------------------------------------------------------------------
+
+describe("html playback", () => {
+  it("renders markdown to HTML across a whole play loop", async () => {
+    const story = await fromParsed(
+      await parseStorySource("# Start\n\nHello **world**\n\n{{#nav null}}End{{/nav}}", {
+        base: "/test/story.md",
+        format: "html",
+      }),
+    );
+
+    const steps = await drive(story.play({ adapter: "html" }), () => ({ type: "continue" as const }));
+    const text = steps.map((step) => step.text).join("");
+
+    expect(text).toContain("<h1>Start</h1>");
+    expect(text).toContain("<strong>world</strong>");
+    expect(text).toContain("<button");
+  });
+});

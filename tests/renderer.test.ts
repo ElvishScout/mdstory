@@ -138,4 +138,125 @@ describe("renderTemplate formats", () => {
     const precompiled = precompileTemplate("{{value}}", "markdown");
     expect(() => renderTemplate(precompiled, {}, { adapter: "html" })).toThrow(/precompiled for "markdown"/);
   });
+
+  it("does not serve a stale delegate when a precompiled template is mutated", () => {
+    const precompiled = precompileTemplate("{{value}}", "html");
+    expect(renderTemplate(precompiled, { value: "<b>" }, { adapter: "html" }).text).toContain("&lt;b&gt;");
+
+    Object.assign(precompiled, precompileTemplate("{{value}}", "markdown"));
+    expect(renderTemplate(precompiled, { value: "<b>" }, { adapter: "markdown" }).text).toBe("<b>");
+  });
+});
+
+describe("renderTemplate link safety", () => {
+  const link = (url: string) => render("[t]({{url}})", { url }, { adapter: "html" }).text;
+
+  it("drops targets markdown-it would have refused", () => {
+    expect(link("javascript:alert(1)")).toBe("<p><a>t</a></p>\n");
+    expect(link("vbscript:x")).toBe("<p><a>t</a></p>\n");
+    expect(link("data:text/html,<script>alert(1)</script>")).toBe("<p><a>t</a></p>\n");
+  });
+
+  it("keeps ordinary and image data targets", () => {
+    expect(link("https://e.com/a?b=1")).toContain('href="https://e.com/a');
+    expect(link("data:image/png;base64,AAA")).toContain('href="data:image/png;base64,AAA"');
+  });
+});
+
+// Markdown is rendered at parse time, before Handlebars — these lock in what
+// that order does and does not guarantee.
+describe("markdown is rendered before handlebars", () => {
+  const html = { adapter: "html" } as const;
+
+  it("renders the template's own markdown to HTML", () => {
+    const { text } = render("# Title\n\nSome **bold** text.", {}, html);
+
+    expect(text).toContain("<h1>Title</h1>");
+    expect(text).toContain("<strong>bold</strong>");
+  });
+
+  it("keeps markdown syntax in interpolated values literal", () => {
+    const { text } = render("{{value}}", { value: "**not bold**" }, html);
+
+    expect(text).toContain("**not bold**");
+    expect(text).not.toContain("<strong>");
+  });
+
+  it("keeps markdown syntax returned by a helper literal", () => {
+    const helpers: Record<string, HelperFn> = {
+      md: () => ({ text: "**raw**", raw: true }),
+      escaped: () => "**escaped**",
+    };
+
+    const { text } = render("{{md}}{{escaped}}", {}, { ...html, helpers });
+
+    expect(text).toContain("**raw**");
+    expect(text).toContain("**escaped**");
+    expect(text).not.toContain("<strong>");
+  });
+
+  it("hands block helpers already-rendered HTML as their children", () => {
+    let children: string | undefined;
+    const helpers: Record<string, HelperFn> = {
+      probe: ({ children: inner }) => {
+        children = inner;
+        return "";
+      },
+    };
+
+    render("{{#probe}}**bold**{{/probe}}", {}, { ...html, helpers });
+
+    expect(children).toBe("<strong>bold</strong>");
+  });
+
+  it("keeps string arguments intact through markdown rendering", () => {
+    const result = render('{{#nav "a.b"}}go{{/nav}}', {}, html);
+
+    expect(result.navs).toEqual([{ target: "a.b", text: "go" }]);
+  });
+
+  it("keeps a string argument containing a closing brace intact", () => {
+    let args: unknown[] = [];
+    const helpers: Record<string, HelperFn> = {
+      probe: (param) => {
+        args = param.args;
+        return "";
+      },
+    };
+
+    render('{{probe "a}}b"}}', {}, { ...html, helpers });
+
+    expect(args).toEqual(["a}}b"]);
+  });
+
+  it("keeps block tags that wrap block-level markdown, leaving no empty paragraph", () => {
+    const { text } = render("{{#if show}}\n\n- a\n- b\n\n{{/if}}", { show: true }, html);
+
+    expect(text).toContain("<ul>");
+    expect(text).toContain("<li>a</li>");
+    expect(text).not.toContain("<p></p>");
+  });
+
+  it("drops the whole block when its condition is false", () => {
+    const { text } = render("{{#if show}}\n\n- a\n\n{{/if}}", { show: false }, html);
+
+    expect(text).not.toContain("<ul>");
+    expect(text).not.toContain("<p></p>");
+  });
+
+  it("applies heading attributes from markdown-it-attrs", () => {
+    expect(render("# Title {#tid}", {}, html).text).toContain('<h1 id="tid">');
+  });
+
+  it("keeps triple-stash raw and comments out of the output", () => {
+    const { text } = render("{{{value}}}{{!-- }} --}}tail", { value: "<b>x</b>" }, html);
+
+    expect(text).toContain("<b>x</b>");
+    expect(text).toContain("tail");
+    expect(text).not.toContain("--}}");
+  });
+
+  it("leaves markdown templates as markdown", () => {
+    expect(render("**bold** {{value}}", { value: "**x**" }).text).toBe("**bold** **x**");
+  });
 });

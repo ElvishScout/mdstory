@@ -126,7 +126,6 @@ interface TransitionPlan {
   /** Paths to enter, shallowest first. */
   enters: string[][];
 }
-
 /**
  * Plans the section transitions between `current` and `target`.
  *

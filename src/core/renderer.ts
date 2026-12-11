@@ -1,8 +1,5 @@
 import Handlebars from "handlebars/runtime.js";
 import type { HelperDeclareSpec, HelperOptions, TemplateDelegate as HandlebarsTemplateDelegate } from "handlebars";
-import MarkdownIt from "markdown-it";
-import pluginAttrs from "markdown-it-attrs";
-import pluginMark from "markdown-it-mark";
 
 import type { Scope } from "./definitions.js";
 import type { PrecompiledTemplate } from "./parser.js";
@@ -131,32 +128,75 @@ function customHelpers(
   return spec;
 }
 
-/** Render functions already evaluated from precompiled sources, keyed by the template they come from. */
-const delegateCache = new WeakMap<PrecompiledTemplate, HandlebarsTemplateDelegate>();
-
-/** Module-level MarkdownIt instance — stateless between .render() calls. */
-const mdHtml = new MarkdownIt({ html: true }).use(pluginAttrs).use(pluginMark);
+/**
+ * Render functions already evaluated from precompiled sources.
+ *
+ * Keyed by format and source rather than by object identity, so a payload that
+ * is mutated in place (or rebuilt from JSON) can never be served a stale
+ * delegate.
+ */
+const delegateCache = new Map<string, HandlebarsTemplateDelegate>();
 
 /**
- * Turns precompiled Handlebars source into a render function, once per template.
+ * Turns precompiled Handlebars source into a render function, once per source.
  *
  * `Handlebars.precompile` emits a JavaScript object literal, so evaluating it
  * needs `new Function` — the runtime itself never compiles template strings.
  */
 function resolveDelegate(precompiled: PrecompiledTemplate): HandlebarsTemplateDelegate {
-  let delegate = delegateCache.get(precompiled);
+  const key = `${precompiled.format}\u0000${precompiled.source}`;
+  let delegate = delegateCache.get(key);
   if (!delegate) {
     const spec = new Function(`return (${precompiled.source});`)();
     delegate = Handlebars.template(spec);
-    delegateCache.set(precompiled, delegate);
+    delegateCache.set(key, delegate);
   }
   return delegate;
 }
 
+/** Schemes markdown-it refuses by default, plus every `data:` URL that is not an image. */
+const UNSAFE_URL = /^\s*(?:javascript|vbscript|file):|^\s*data:(?!image\/(?:gif|png|jpe?g|webp);)/i;
+
 /**
- * Renders a precompiled template with the built-in control helpers and the
- * host-supplied custom helpers, optionally renders through MarkdownIt, and
- * returns the rendered text with the collected fields and choices.
+ * Drops `href` / `src` attributes whose target a story value smuggled in.
+ *
+ * Markdown validated the link target at parse time, when it was still a marker
+ * — the real value only lands here, at render time.
+ */
+function sanitizeUrls(html: string): string {
+  return html.replace(/\s(?:href|src)\s*=\s*"[^"]*"/gi, (attribute) => {
+    const url = /"([^"]*)"$/.exec(attribute)?.[1] ?? "";
+    return UNSAFE_URL.test(url) ? "" : attribute;
+  });
+}
+
+/** Elements a block that was not taken can leave behind, empty. */
+const EMPTY_BLOCK = /<(p|li|ul|ol|blockquote|h[1-6]|tr|tbody)\b[^>]*>\s*<\/\1>/g;
+
+/**
+ * Drops elements left empty by a block that was not taken.
+ *
+ * The parser puts block tags back inside the wrappers around them, so a block
+ * that produces nothing leaves its `<li>`, `<p>` or `<tbody>` behind. Tables
+ * keep their empty cells: only whole rows and bodies are dropped.
+ */
+function dropEmptyBlocks(html: string): string {
+  let previous: string;
+  do {
+    previous = html;
+    html = html.replace(EMPTY_BLOCK, "");
+  } while (html !== previous);
+  return html;
+}
+
+/**
+ * Evaluates a precompiled template with the built-in control helpers and the
+ * host-supplied custom helpers, and returns the rendered text with the
+ * collected fields and choices.
+ *
+ * The parser already rendered Markdown and baked in the escaping, so nothing
+ * is post-processed here beyond dropping link targets Markdown never got to
+ * validate.
  *
  * @throws If the template was precompiled for another format than the adapter's.
  */
@@ -187,10 +227,8 @@ export function renderTemplate(
     ...customHelpers(options.helpers, context, inputs, navs),
   };
 
-  let text = resolveDelegate(precompiled)(scope, { helpers });
-  if (adapter.format === "html") {
-    text = mdHtml.render(text);
-  }
+  const rendered = resolveDelegate(precompiled)(scope, { helpers });
+  const text = adapter.format === "html" ? dropEmptyBlocks(sanitizeUrls(rendered)) : rendered;
 
   return { text, inputs, navs };
 }
