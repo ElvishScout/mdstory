@@ -1,8 +1,15 @@
 import readline from "node:readline";
 import { input, confirm as confirmPrompt, number, select } from "@inquirer/prompts";
 import type MarkdownIt from "markdown-it";
-import type { PromptData, Scope, StoryPrompt, StorySession, StorySessionSavedData } from "../../index.js";
-import { fromPath, StorySessionAbortError } from "../../index.js";
+import type {
+  Scope,
+  StoryDecision,
+  StoryDecisionFields,
+  StorySession,
+  StorySessionSavedData,
+  StoryStep,
+} from "../../index.js";
+import { fromPath } from "../../index.js";
 import { createMarkdownRenderer } from "../markdown.js";
 import { GameMenu } from "../menu.js";
 
@@ -13,13 +20,14 @@ export interface PlayCommandOptions {
 /** The currently active AbortController, if a prompt is in progress. */
 let activeController: AbortController | null = null;
 
-function createPrompt(md: MarkdownIt): StoryPrompt {
+/** Collects the player's answer for one rendered section. */
+function createPrompt(md: MarkdownIt): (props: StoryStep) => Promise<StoryDecision> {
   return async ({ text, inputs: fields, navs }) => {
     console.log(md.render(text).trim());
     console.log();
 
     const inputReplies: Scope = {};
-    let target: PromptData["target"];
+    let target: StoryDecisionFields["target"];
 
     try {
       const controller = new AbortController();
@@ -69,6 +77,8 @@ export async function playCommand(storyPath: string, options: PlayCommandOptions
 
   const menu = new GameMenu({
     save() {
+      // The play generator is suspended at a yield while the menu is open,
+      // so the session is always coherent here.
       return session!.save();
     },
     load(data) {
@@ -78,29 +88,31 @@ export async function playCommand(storyPath: string, options: PlayCommandOptions
 
   const prompt = createPrompt(md);
 
-  const wrappedPrompt: StoryPrompt = async (props) => {
+  /**
+   * Answers one rendered section. Returns `null` when the player loaded a save
+   * and the session has to be restarted from it.
+   */
+  async function answer(props: StoryStep): Promise<StoryDecision | null> {
     while (true) {
       try {
         return await prompt(props);
       } catch (err) {
-        if (err instanceof Error && err.name === "AbortPromptError") {
-          // @inquirer/prompts internal readline cleanup may still be
-          // in-flight when the AbortPromptError is caught. Deferring by
-          // one event-loop tick lets rl.close() / setRawMode(false) finish,
-          // then we resume stdin for the next prompt.
-          await new Promise((r) => setImmediate(r));
-          process.stdin.resume();
-          const action = await menu.prompt();
-          const shouldRecreate = await menu.handle(action);
-          if (shouldRecreate) {
-            return { type: "abort", reason: "load" };
-          }
-          continue;
+        if (!(err instanceof Error && err.name === "AbortPromptError")) {
+          throw err;
         }
-        throw err;
+        // @inquirer/prompts internal readline cleanup may still be
+        // in-flight when the AbortPromptError is caught. Deferring by
+        // one event-loop tick lets rl.close() / setRawMode(false) finish,
+        // then we resume stdin for the next prompt.
+        await new Promise((r) => setImmediate(r));
+        process.stdin.resume();
+        const action = await menu.prompt();
+        if (await menu.handle(action)) {
+          return null;
+        }
       }
     }
-  };
+  }
 
   // Monitor ESC key to cancel the active inquirer prompt.
   if (process.stdin.isTTY) {
@@ -119,21 +131,26 @@ export async function playCommand(storyPath: string, options: PlayCommandOptions
   // Outer loop — restarts the session when the player loads a save.
   while (true) {
     session = story.session(savedData ?? undefined);
+    const player = session.play({ adapter: "markdown", debug: options.debug });
+    let restart = false;
+
     try {
-      await session.play(wrappedPrompt, { adapter: "markdown", debug: options.debug });
-    } catch (err) {
-      if (err instanceof StorySessionAbortError) {
-        if (err.reason === "load") {
-          continue;
+      let step = await player.next();
+      while (!step.done) {
+        const decision = await answer(step.value);
+        if (!decision) {
+          restart = true;
+          break;
         }
-        if (err.reason === "restart") {
-          savedData = null;
-          continue;
-        }
+        step = await player.next(decision);
       }
-      throw err;
+    } finally {
+      // Stop the loop without firing onLeave for the sections still open.
+      await player.return();
     }
 
-    break;
+    if (!restart) {
+      break;
+    }
   }
 }

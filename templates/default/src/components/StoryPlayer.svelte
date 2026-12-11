@@ -1,15 +1,6 @@
 <script lang="ts">
   import { tick } from "svelte";
-  import type {
-    PromptProps,
-    PromptResult,
-    Section,
-    Story,
-    StoryPrompt,
-    StorySession,
-    StorySessionSavedData,
-  } from "../../../../src";
-  import { StorySessionAbortError } from "../../../../src";
+  import type { Section, Story, StoryDecision, StorySession, StorySessionSavedData, StoryStep } from "../../../../src";
   import "./FcInput.svelte";
   import { processHtml } from "../lib/utils";
   import type { TemplateOptions } from "../types";
@@ -26,61 +17,153 @@
 
   let { story, options = {} }: Props = $props();
 
-  let messageGroups: PromptProps[][] = $state([]);
-  let messageBuffer: PromptProps[] = [];
+  let messageGroups: StoryStep[][] = $state([]);
+  let messageBuffer: StoryStep[] = [];
 
   let session: StorySession | null = $state(null);
   let lastSceneRef: HTMLDivElement | null = $state(null);
   let lastFormRef: HTMLFormElement | null = $state(null);
   let lastCoverRef: HTMLDivElement | null = $state(null);
 
-  let promptControls: {
-    resolve: (result: PromptResult) => void;
-  } | null = null;
+  /** True while a rendered section is waiting for the player to submit. */
+  let awaiting = $state(false);
 
   // Saved session data used to restart the session on load().
   let savedData: StorySessionSavedData | null = $state(null);
 
-  function abortSession() {
-    if (promptControls) {
-      promptControls.resolve({ type: "abort" });
-      promptControls = null;
+  /** The play generator of the current run, tagged with the epoch that started it. */
+  let current: { gen: AsyncGenerator<StoryStep, void, StoryDecision>; token: number } | null = null;
+  /** Bumped on every start/stop so results from a superseded run are dropped. */
+  let epoch = 0;
+
+  /** Ends the current run, if any. Takes effect at the next yield; hooks cannot be interrupted. */
+  async function teardown() {
+    awaiting = false;
+    const running = current;
+    current = null;
+    session = null;
+    if (running) {
+      await running.gen.return().catch(() => {});
     }
   }
 
-  async function startSession(data?: StorySessionSavedData) {
-    if (session) {
-      abortSession();
-      // Wait for the previous play loop to finish before starting a new one,
-      // so that two sessions never race over shared DOM refs / state.
-      try {
-        await session.promise;
-      } catch {
-        // The previous session's error is already logged by its own catch.
-      }
+  async function stop() {
+    epoch++;
+    await teardown();
+  }
+
+  async function start(data?: StorySessionSavedData) {
+    const token = ++epoch;
+    await teardown();
+    if (token !== epoch) {
+      // Another run started while the previous one was being torn down.
+      return;
     }
 
     messageGroups = [];
     messageBuffer = [];
 
     session = story.session(data ?? undefined);
-    session
-      .play(prompt, { adapter: "html", helpers: customHelpers })
-      .then(() => {
-        if (messageBuffer.length) {
-          messageGroups.push(messageBuffer);
-          messageBuffer = [];
+    const gen = session.play({ adapter: "html", helpers: customHelpers });
+    current = { gen, token };
+    await advance(token, undefined);
+  }
+
+  /** Drives the story up to the next section that needs the player, or to its end. */
+  async function advance(token: number, decision?: StoryDecision) {
+    const run = current;
+    if (!run || run.token !== token) {
+      return;
+    }
+
+    const { gen } = run;
+    try {
+      let step = decision === undefined ? await gen.next() : await gen.next(decision);
+      while (!step.done) {
+        if (current !== run) {
+          return; // Superseded by a newer run.
         }
-      })
-      .catch((err) => {
-        if (err instanceof StorySessionAbortError) {
-          return;
+
+        const props = step.value;
+        const interactive = props.inputs.length > 0 || props.navs.length > 0;
+        if (interactive || props.text) {
+          messageBuffer.push(props);
         }
-        throw err;
-      })
-      .finally(() => {
-        session = null;
-      });
+
+        if (!interactive) {
+          // Text-only section: keep going until something needs the player.
+          step = await gen.next({ type: "continue" });
+          continue;
+        }
+
+        messageGroups.push(messageBuffer);
+        messageBuffer = [];
+        awaiting = true;
+        return; // The form submission drives the next step.
+      }
+
+      if (current !== run) {
+        return;
+      }
+      if (messageBuffer.length) {
+        messageGroups.push(messageBuffer);
+        messageBuffer = [];
+      }
+      // The story is over, but the session stays around so save() still works.
+      current = null;
+      awaiting = false;
+    } catch (err) {
+      console.error(err);
+      if (current === run) {
+        current = null;
+        awaiting = false;
+      }
+    }
+  }
+
+  function submit(form: HTMLFormElement, submitter?: HTMLElement | null) {
+    const run = current;
+    if (!awaiting || !run) {
+      return;
+    }
+    awaiting = false;
+    advance(run.token, { type: "continue", data: new FormData(form, submitter) });
+  }
+
+  function resolveLastForm() {
+    if (!lastFormRef) {
+      return;
+    }
+
+    const lastScene = messageGroups[messageGroups.length - 1];
+    if (lastScene.find((message) => message.navs.length !== 0)) {
+      return;
+    }
+
+    submit(lastFormRef);
+  }
+
+  function handleDocumentKeyDown(ev: KeyboardEvent) {
+    if (ev.key === "Enter") {
+      resolveLastForm();
+    }
+  }
+
+  function handlePlayerClick() {
+    resolveLastForm();
+  }
+
+  function handleFormKeyDown(ev: KeyboardEvent) {
+    if (ev.key === "Enter") {
+      ev.preventDefault();
+    }
+  }
+
+  function handleFormSubmit(ev: SubmitEvent, enabled: boolean) {
+    ev.preventDefault();
+    if (enabled) {
+      submit(ev.currentTarget as HTMLFormElement, ev.submitter);
+    }
   }
 
   // Scroll the latest scene to the top of this document only.
@@ -121,79 +204,16 @@
     const data = $state.snapshot(savedData);
 
     const timer = setTimeout(() => {
-      startSession(data ?? undefined);
+      start(data ?? undefined);
       document.addEventListener("keydown", handleDocumentKeyDown);
     }, SESSION_START_DELAY_MS);
 
     return () => {
       clearTimeout(timer);
       document.removeEventListener("keydown", handleDocumentKeyDown);
-      abortSession();
+      stop();
     };
   });
-
-  const prompt: StoryPrompt = async (message) => {
-    if (!message.inputs.length && !message.navs.length) {
-      if (message.text) {
-        messageBuffer.push(message);
-      }
-
-      promptControls = null;
-      return { type: "continue" };
-    }
-
-    messageBuffer.push(message);
-    messageGroups.push(messageBuffer);
-    messageBuffer = [];
-
-    return new Promise<PromptResult>((resolve) => {
-      promptControls = { resolve };
-    });
-  };
-
-  function resolveForm(form: HTMLFormElement, submitter?: HTMLElement | null) {
-    if (promptControls) {
-      const formData = new FormData(form, submitter);
-      promptControls.resolve({ type: "continue", data: formData });
-      promptControls = null;
-    }
-  }
-
-  function resolveLastForm() {
-    if (!lastFormRef) {
-      return;
-    }
-
-    const lastScene = messageGroups[messageGroups.length - 1];
-    if (lastScene.find((message) => message.navs.length !== 0)) {
-      return;
-    }
-
-    resolveForm(lastFormRef);
-  }
-
-  function handleDocumentKeyDown(ev: KeyboardEvent) {
-    if (ev.key === "Enter") {
-      resolveLastForm();
-    }
-  }
-
-  function handlePlayerClick() {
-    resolveLastForm();
-  }
-
-  function handleFormKeyDown(ev: KeyboardEvent) {
-    if (ev.key === "Enter") {
-      ev.preventDefault();
-    }
-  }
-
-  function handleFormSubmit(ev: SubmitEvent, enabled: boolean) {
-    ev.preventDefault();
-    if (enabled) {
-      resolveForm(ev.currentTarget as HTMLFormElement, ev.submitter);
-    }
-  }
 
   export function save(): StorySessionSavedData | null {
     return session?.save() ?? null;
@@ -216,7 +236,7 @@
 <!-- svelte-ignore a11y_click_events_have_key_events -->
 <div onclick={handlePlayerClick}>
   {#each messageGroups as group, i}
-    {@const enabled = session !== null && i === messageGroups.length - 1}
+    {@const enabled = awaiting && i === messageGroups.length - 1}
     {@const isLastScene = i === messageGroups.length - 1}
     <div
       class="scene relative px-2 pb-8 first:mt-0 border-b-2 border-zinc-300 last:border-none overflow-hidden

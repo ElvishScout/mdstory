@@ -5,21 +5,6 @@ import type { RenderOptions, RenderResult } from "./renderer.js";
 import type { HookParam } from "./section.js";
 import { unwrap, wrap, type TemplateData } from "../utils/index.js";
 
-/** Reason a play loop was aborted. */
-export type StorySessionAbortReason = "restart" | "load";
-
-/** Error thrown when a running play loop is aborted (e.g. on restart or load). */
-export class StorySessionAbortError extends Error {
-  /** Why the loop was aborted, if a reason was supplied. */
-  reason?: StorySessionAbortReason;
-
-  constructor(reason?: StorySessionAbortReason, message?: string) {
-    super(message);
-    this.name = "StorySessionAbortError";
-    this.reason = reason;
-  }
-}
-
 /** Mutable state of a play session. */
 export interface StorySessionData {
   /**
@@ -39,36 +24,29 @@ export interface StorySessionSavedData extends StorySessionData {
   scopes: Record<string, Record<string, JsonValue>>;
 }
 
-/** Props passed to the prompt function for each rendered section. */
-export interface PromptProps extends RenderResult {
+/** A rendered section yielded by the play generator at every decision point. */
+export interface StoryStep extends RenderResult {
   /** Path to the rendered section. */
   path: string[];
 }
 
 /** Navigation decision and submitted values, as explicit fields. */
-export interface PromptData {
+export interface StoryDecisionFields {
   /** Dot-separated destination path; `null` ends the story, omitted auto-advances. */
   target?: string | null;
   /** Submitted values by variable name. */
   inputs?: Scope;
 }
 
-/** Raw result data accepted from a prompt: explicit fields or form data. */
-export type PromptResultData = PromptData | FormData;
+/** Raw payload of a decision: explicit fields or form data. */
+export type StoryDecisionData = StoryDecisionFields | FormData;
 
 /**
- * Normalised result returned by the prompt function after each render.
+ * Decision sent back into the play generator through `next(decision)`.
+ *
+ * To stop a play loop instead of deciding, call `return()` on the generator.
  */
-export type PromptResult =
-  | { type: "end" }
-  | { type: "continue"; data?: PromptResultData }
-  | { type: "abort"; reason?: StorySessionAbortReason };
-
-/**
- * Callback invoked after each section render. Receives the rendered output and
- * extracted fields, and resolves with the user's navigation decision.
- */
-export type StoryPrompt = (props: PromptProps) => Promise<PromptResult>;
+export type StoryDecision = { type: "end" } | { type: "continue"; data?: StoryDecisionData };
 
 /** Options for interactive playback. */
 export interface PlayOptions extends RenderOptions {
@@ -103,7 +81,7 @@ function parseInput(type: InputType, text: string | null) {
   }
 }
 
-function parseFormData(formData: FormData, { inputs }: Pick<RenderResult, "inputs">): PromptData {
+function parseFormData(formData: FormData, { inputs }: Pick<RenderResult, "inputs">): StoryDecisionFields {
   const rawTarget = formData.get("@target");
   const target = formData.has("@target") ? (typeof rawTarget === "string" && rawTarget ? rawTarget : null) : undefined;
   const parsedInputs = Object.fromEntries(
@@ -157,7 +135,7 @@ interface TransitionPlan {
  * - Navigating to the section that is already occupied leaves and re-enters it,
  *   which resets that section's scope.
  *
- * Pure — it depends on the two paths only, so the play loop can re-plan after every prompt.
+ * Pure — it depends on the two paths only, so the play loop can re-plan after every decision.
  */
 function planTransition(current: string[] | null, target: string[] | null): TransitionPlan {
   const leaves: string[][] = [];
@@ -310,8 +288,9 @@ class ScopeView {
 /**
  * Interactive play session for a {@link Story}.
  *
- * Holds the mutable playback state (scope layers + current position) and drives
- * the enter/render/prompt/leave loop. Create via `new StorySession(story)`,
+ * Holds the mutable playback state (scope layers + current position) and hands
+ * the host one decision point at a time through the generator returned by
+ * {@link StorySession.play}. Create via `new StorySession(story)`,
  * `Story.session()`, or restore a saved session via {@link StorySession.fromSaved}.
  */
 export class StorySession {
@@ -321,13 +300,13 @@ export class StorySession {
   data: StorySessionData;
   /** Host-provided environment shared by all hooks during the current play loop (empty when idle; not saved). */
   env: Env;
-  /** In-flight play loop promise, or `null` when no loop is running. */
-  promise: Promise<void> | null;
+  /** Whether a play generator is currently live on this session. */
+  private playing: boolean;
 
   constructor(story: Story, data?: StorySessionData) {
     this.story = story;
     this.env = {};
-    this.promise = null;
+    this.playing = false;
     this.data = data ?? { scopes: {}, currentPath: null };
 
     // Invariant: the root layer always exists, so a {@link ScopeView} is never
@@ -371,26 +350,23 @@ export class StorySession {
   }
 
   /**
-   * Normalises a PromptResult into a concrete navigation decision.
+   * Normalises a {@link StoryDecision} into a concrete navigation decision.
    * Returns the destination path array, or `null` to end the story.
-   *
-   * Throws {@link StorySessionAbortError} when the prompt aborts; no `onLeave`
-   * hook is fired for the sections that are still open.
    */
-  private ingestPrompt(result: PromptResult, renderResult: RenderResult, view: ScopeView): string[] | null {
-    if (result.type === "end") {
+  private ingestDecision(decision: StoryDecision, renderResult: RenderResult, view: ScopeView): string[] | null {
+    if (decision.type === "end") {
       return null;
-    } else if (result.type === "abort") {
-      throw new StorySessionAbortError(result.reason);
+    } else if (decision.type !== "continue") {
+      throw new TypeError(`Unknown decision type: ${JSON.stringify((decision as StoryDecision).type)}`);
     }
 
-    let data: PromptData;
-    if (!result.data) {
+    let data: StoryDecisionFields;
+    if (!decision.data) {
       data = {};
-    } else if (result.data instanceof FormData) {
-      data = parseFormData(result.data, renderResult);
+    } else if (decision.data instanceof FormData) {
+      data = parseFormData(decision.data, renderResult);
     } else {
-      data = result.data;
+      data = decision.data;
     }
 
     // Normalize empty string target to null (equivalent to "end story")
@@ -457,10 +433,10 @@ export class StorySession {
   }
 
   /**
-   * Render + prompt a section.  Returns the navigation result.
-   * Does NOT fire onLeave — the play loop handles all leaving.
+   * Renders a section.  Returns `null` when the path resolves to no section.
+   * The rendered result is what the play loop yields to the host.
    */
-  private async renderSection(view: ScopeView, prompt: StoryPrompt, options: PlayOptions): Promise<string[] | null> {
+  private renderSection(view: ScopeView, options: PlayOptions): RenderResult | null {
     const section = this.story.root.walk(view.path);
     if (!section) {
       return null;
@@ -472,9 +448,7 @@ export class StorySession {
       console.log("--- [debug] scope:", JSON.stringify(renderScope, null, 2));
     }
 
-    const renderResult = section.render({ ...this.story.assets, ...renderScope }, options);
-    const promptResult = await prompt({ ...renderResult, path: view.path });
-    return this.ingestPrompt(promptResult, renderResult, view);
+    return section.render({ ...this.story.assets, ...renderScope }, options);
   }
 
   /** Fire onLeave for a single section. */
@@ -488,77 +462,101 @@ export class StorySession {
   }
 
   /**
-   * Main play loop — every iteration plans the transition from the current
-   * position to the target, leaves what is in the way, then enters one section.
+   * The play loop.  Every iteration plans the transition from the current
+   * position to the target, leaves what is in the way, then enters one section
+   * and yields its render result — the host decides what happens next.
    *
-   * Nothing is cleaned up when the loop ends abnormally: a prompt abort, a
-   * throwing hook, a failing render or an unresolvable target all propagate
-   * without firing the `onLeave` hooks of the sections that are still open,
-   * and without rolling back the scope layers or the current position. Callers
-   * that want a clean slate create a fresh session.
+   * Nothing is cleaned up when the loop ends abnormally: `return()`, a throwing
+   * hook, a failing render or an unresolvable target all stop the loop without
+   * firing the `onLeave` hooks of the sections that are still open, and without
+   * rolling back the scope layers or the current position. Hosts that want a
+   * clean slate create a fresh session.
    */
-  private async runLoop(prompt: StoryPrompt, options: PlayOptions): Promise<void> {
+  private async *runLoop(options: PlayOptions): AsyncGenerator<StoryStep, void, StoryDecision> {
+    if (this.playing) {
+      throw new Error("This session is already being played — return() the running generator first.");
+    }
+    this.playing = true;
     this.env = options.env ?? {};
-    // Resume from saved position: start at the parent of the recorded path so
-    // the first iteration enters the saved section through normal enter logic.
-    // `null` → enter root; `""` → enter root; `"a"` → enter "a" from root.
-    const savedPath: string[] | null = this.data.currentPath !== null ? keyToPath(this.data.currentPath) : null;
-    let currentPath: string[] | null = savedPath === null ? null : parentOf(savedPath);
-    let targetPath: string[] | null = savedPath ?? [];
-    // The first entry lands on the saved section: skip its init to preserve the saved scope.
-    let resumePath: string[] | null = savedPath;
 
-    while (true) {
-      const plan = planTransition(currentPath, targetPath);
-      if (!plan.leaves.length && !plan.enters.length) {
-        // Nowhere to go — the story has ended and every section has been left.
-        break;
-      }
+    try {
+      // Resume from saved position: start at the parent of the recorded path so
+      // the first iteration enters the saved section through normal enter logic.
+      // `null` → enter root; `""` → enter root; `"a"` → enter "a" from root.
+      const savedPath: string[] | null = this.data.currentPath !== null ? keyToPath(this.data.currentPath) : null;
+      let currentPath: string[] | null = savedPath === null ? null : parentOf(savedPath);
+      let targetPath: string[] | null = savedPath ?? [];
+      // The first entry lands on the saved section: skip its init to preserve the saved scope.
+      let resumePath: string[] | null = savedPath;
 
-      // ── Leave: step back one section at a time, deepest first ──
-      // Handles both cross-branch jumps and story ending (targetPath === null).
-      for (const path of plan.leaves) {
-        await this.leaveSection(path, targetPath);
-        currentPath = parentOf(path);
-      }
+      while (true) {
+        const plan = planTransition(currentPath, targetPath);
+        if (!plan.leaves.length && !plan.enters.length) {
+          // Nowhere to go — the story has ended and every section has been left.
+          break;
+        }
 
-      // ── Enter: one section per iteration ──
-      // The prompt decides the next target, so the rest of the plan is re-planned.
-      const [nextPath] = plan.enters;
-      if (!nextPath) {
-        continue;
+        // ── Leave: step back one section at a time, deepest first ──
+        // Handles both cross-branch jumps and story ending (targetPath === null).
+        for (const path of plan.leaves) {
+          await this.leaveSection(path, targetPath);
+          currentPath = parentOf(path);
+        }
+
+        // ── Enter: one section per iteration ──
+        // The host decides the next target, so the rest of the plan is re-planned.
+        const [nextPath] = plan.enters;
+        if (!nextPath) {
+          continue;
+        }
+        this.data.currentPath = pathToKey(nextPath);
+        const view = resumePath !== null ? this.scopeView(nextPath) : await this.initSection(nextPath);
+        resumePath = null;
+
+        const renderResult = this.renderSection(view, options);
+        if (!renderResult) {
+          currentPath = nextPath;
+          targetPath = null;
+          continue;
+        }
+
+        const decision = yield { ...renderResult, path: view.path };
+        if (decision === undefined || decision === null) {
+          throw new TypeError("play(): next() requires a StoryDecision once the story has been rendered.");
+        }
+        targetPath = this.ingestDecision(decision, renderResult, view); // null → story end
+        currentPath = nextPath;
       }
-      this.data.currentPath = pathToKey(nextPath);
-      const view = resumePath !== null ? this.scopeView(nextPath) : await this.initSection(nextPath);
-      resumePath = null;
-      targetPath = await this.renderSection(view, prompt, options); // null → story end
-      currentPath = nextPath;
+    } finally {
+      // The loop is over: hooks must not keep reaching the host environment.
+      this.env = {};
+      this.playing = false;
     }
   }
 
   /**
-   * Plays the story interactively.
+   * Plays the story, handing the host one decision point at a time.
    *
-   * At most one play loop may be running at a time — re-entrant calls return
-   * the in-flight promise rather than starting a second loop. This means if
-   * the running loop is aborted (via {@link StorySessionAbortError}), any
-   * waiter that joined mid-flight will also receive the abort rejection.
-   * Callers that intend to restart should create a fresh session instead.
+   * The returned generator yields a {@link StoryStep} every time a section has
+   * been rendered and the session waits for a navigation decision. Drive it with
+   * `next(decision)` — the first call starts the loop and takes no value, every
+   * later call must carry a {@link StoryDecision}. The loop ends when the story
+   * ends, and `return()` stops it early.
    *
-   * The loop never cleans up after itself when it ends abnormally — no
-   * `onLeave` hook is fired for the sections that are still open, and neither
-   * the scope layers nor {@link StorySessionData.currentPath} are rolled back.
+   * - **Saving** — the session is coherent whenever the generator is suspended
+   *   at a yield, so calling {@link save} between two `next()` calls always
+   *   captures a consistent position and scope. Calling it while a `next()` is
+   *   still in flight returns whatever state the session has reached.
+   * - **Loading** — stop the generator with `return()` and drive a session
+   *   created from the saved data (`story.session(saved)`).
+   * - **Stopping** — `return()` takes effect at the next yield; hooks that are
+   *   already running cannot be interrupted. No `onLeave` hook is fired for the
+   *   sections that are still open, and nothing is rolled back.
+   * - **One loop per session** — starting a second generator on a session that
+   *   is already being played throws.
    */
-  async play(prompt: StoryPrompt, options: PlayOptions): Promise<void> {
-    if (this.promise) {
-      return this.promise;
-    }
-    this.promise = this.runLoop(prompt, options).finally(() => {
-      // The loop is over: hooks must not keep reaching the host environment.
-      this.env = {};
-      this.promise = null;
-    });
-    return this.promise;
+  play(options: PlayOptions): AsyncGenerator<StoryStep, void, StoryDecision> {
+    return this.runLoop(options);
   }
 
   /**
@@ -566,6 +564,10 @@ export class StorySession {
    *
    * The returned value can be passed directly to `JSON.stringify` and later
    * restored via `Story.session(savedData)` or the `StorySession` constructor.
+   *
+   * A session is coherent while its play generator is suspended at a yield, so
+   * saving between two `next()` calls always captures a consistent position and
+   * scope. Saving while a `next()` is in flight returns the state as it is.
    */
   save(): StorySessionSavedData {
     return structuredClone(wrap(this.data));

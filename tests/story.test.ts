@@ -3,6 +3,7 @@ import { parseStorySource } from "../src/core/parser.js";
 import { Story, fromParsed, useInjected } from "../src/core/story.js";
 import type { ParsedStory } from "../src/core/parser.js";
 import type { TemplateData } from "../src/utils/template.js";
+import { drive } from "./drive.js";
 
 const SOURCE = `\
 # Start
@@ -41,10 +42,13 @@ async function parsed(): Promise<ParsedStory> {
 
 /** Plays a story to its end, optionally forcing `PlayOptions.debug`. */
 async function play(story: Story, debug?: boolean) {
-  await story.session().play(async () => ({ type: "end" as const }), {
-    adapter: "markdown",
-    ...(debug === undefined ? {} : { debug }),
-  });
+  await drive(
+    story.play({
+      adapter: "markdown",
+      ...(debug === undefined ? {} : { debug }),
+    }),
+    () => ({ type: "end" as const }),
+  );
 }
 
 function debugLogs(): unknown[][] {

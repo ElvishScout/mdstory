@@ -262,7 +262,7 @@ Rendering is split into two independent pieces:
 - **Helpers** — extra Handlebars helpers, passed through `PlayOptions.helpers`. They are purely additive: the engine always registers the built-in three, and a custom helper that shadows one of their names is rejected.
 
 ```ts
-import { fromSource, type HelperFn, type RenderAdapter, type StoryPrompt } from "@elvishscout/mdstory";
+import { fromSource, type HelperFn, type RenderAdapter, type StoryDecision } from "@elvishscout/mdstory";
 
 const story = await fromSource(source);
 
@@ -288,11 +288,17 @@ const helpers: Record<string, HelperFn> = {
   },
 };
 
-const prompt: StoryPrompt = async (props) => {
-  // Render props.text, collect FormData, return { type: "continue", data }
-};
+// play() hands the host one rendered section at a time.
+const player = story.play({ adapter: terminalAdapter, helpers });
 
-await story.play(prompt, { adapter: terminalAdapter, helpers });
+let step = await player.next();
+while (!step.done) {
+  // step.value is { text, inputs, navs, path } — render it and collect the answer.
+  const decision: StoryDecision = await ask(step.value);
+  step = await player.next(decision);
+}
+
+// player.return() stops early; use story.session() when the host needs save/load.
 ```
 
 A helper is `(param, context) => HelperOutput` and runs synchronously.
@@ -322,7 +328,7 @@ A helper is `(param, context) => HelperOutput` and runs synchronously.
 | `navs`   | `NavChoice[]`  | Navigation choices contributed to the session.       |
 | `inputs` | `InputField[]` | Input fields contributed to the session.             |
 
-Contributed `navs` and `inputs` reach the prompt and the session in every adapter; the visible control is still whatever `text` contains.
+Contributed `navs` and `inputs` reach the host and the session in every adapter; the visible control is still whatever `text` contains.
 
 Helpers cannot change scope — state changes belong in hooks or `{{input}}` — and cannot be asynchronous: a returned promise renders as `[object Promise]`, so anything that has to wait must be prepared by the host or by a section module hook.
 
@@ -334,7 +340,7 @@ Use them in templates just like built-ins:
 
 ### Story-defined helpers
 
-A story declares its own helpers from a section `<script>`. They are registered when the story is parsed, so they work in every host — the CLI, the built page and any custom prompt.
+A story declares its own helpers from a section `<script>`. They are registered when the story is parsed, so they work in every host — the CLI, the built page and any custom host.
 
 ```markdown
 ---

@@ -5,7 +5,7 @@ import type { ParsedStory, ParseStoryOptions } from "./parser.js";
 import { parseStorySource } from "./parser.js";
 import { loadSource, normalizePath, parseKeyValuePairs, type TemplateData } from "../utils/index.js";
 import { StorySession } from "./session.js";
-import type { PlayOptions, StoryPrompt, StorySessionSavedData } from "./session.js";
+import type { PlayOptions, StoryDecision, StorySessionSavedData, StoryStep } from "./session.js";
 
 /**
  * Story runtime containing core playback logic.
@@ -111,13 +111,14 @@ export class Story {
   }
 
   /**
-   * Plays the story interactively.
+   * Plays the story, handing the host one decision point at a time.
    *
-   * Creates a new session via {@link session} and delegates playback to it.
-   * Returns a promise that resolves when playback completes.
+   * Creates a new session via {@link session} and delegates to
+   * {@link StorySession.play}. The session stays internal, so a host that needs
+   * to save or load should create one with {@link session} and drive it itself.
    */
-  play(prompt: StoryPrompt, options: PlayOptions): Promise<void> {
-    return this.session().play(prompt, options);
+  play(options: PlayOptions): AsyncGenerator<StoryStep, void, StoryDecision> {
+    return this.session().play(options);
   }
 }
 

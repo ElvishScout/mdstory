@@ -262,7 +262,7 @@ export default {
 - **Helper**：额外的 Handlebars helper，通过 `PlayOptions.helpers` 传入。它们只做加法：内置三个 helper 始终由引擎注册，自定义 helper 若与内置同名会被拒绝。
 
 ```ts
-import { fromSource, type HelperFn, type RenderAdapter, type StoryPrompt } from "@elvishscout/mdstory";
+import { fromSource, type HelperFn, type RenderAdapter, type StoryDecision } from "@elvishscout/mdstory";
 
 const story = await fromSource(source);
 
@@ -288,11 +288,17 @@ const helpers: Record<string, HelperFn> = {
   },
 };
 
-const prompt: StoryPrompt = async (props) => {
-  // 渲染 props.text，收集 FormData，返回 { type: "continue", data }
-};
+// play() 每次把一幕渲染好的内容交给宿主。
+const player = story.play({ adapter: terminalAdapter, helpers });
 
-await story.play(prompt, { adapter: terminalAdapter, helpers });
+let step = await player.next();
+while (!step.done) {
+  // step.value 是 { text, inputs, navs, path }——渲染它并收集玩家的回答。
+  const decision: StoryDecision = await ask(step.value);
+  step = await player.next(decision);
+}
+
+// player.return() 可提前停止；需要 save/load 时改用 story.session()。
 ```
 
 helper 的签名是 `(param, context) => HelperOutput`，同步执行。
@@ -322,7 +328,7 @@ helper 的签名是 `(param, context) => HelperOutput`，同步执行。
 | `navs`   | `NavChoice[]`  | 交给 session 的导航选项。                   |
 | `inputs` | `InputField[]` | 交给 session 的输入字段。                   |
 
-贡献的 `navs` 与 `inputs` 在所有 adapter 下都会到达 prompt 与 session；可见的控件仍由 `text` 决定。
+贡献的 `navs` 与 `inputs` 在所有 adapter 下都会到达宿主与 session；可见的控件仍由 `text` 决定。
 
 helper 不能修改 scope（状态修改属于 hook 或 `{{input}}`），也不能异步：返回 Promise 会渲染成 `[object Promise]`，需要等待的事情得由宿主或 section module 的 hook 预先完成。
 
@@ -334,7 +340,7 @@ helper 不能修改 scope（状态修改属于 hook 或 `{{input}}`），也不�
 
 ### 故事内定义 helper
 
-故事可以在 Section 的 `<script>` 里声明自己的 helper。它们在解析时注册，因此在所有宿主下都可用——CLI、构建出的网页以及任何自定义 prompt。
+故事可以在 Section 的 `<script>` 里声明自己的 helper。它们在解析时注册，因此在所有宿主下都可用——CLI、构建出的网页以及任何自定义宿主。
 
 ```markdown
 ---

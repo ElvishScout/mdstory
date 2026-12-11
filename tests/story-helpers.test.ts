@@ -1,6 +1,7 @@
 import { describe, it, expect } from "vitest";
 import { parseStorySource } from "../src/core/parser.js";
 import { fromParsed } from "../src/core/story.js";
+import { drive } from "./drive.js";
 
 async function makeStory(src: string) {
   return fromParsed(await parseStorySource(src, { base: "/test/story.md" }));
@@ -159,14 +160,11 @@ ${SHOUT}
 `);
 
     const rendered: string[] = [];
-    await story.play(
-      async ({ text }) => {
-        rendered.push(text);
-        // The root section renders first; advancing from it enters the first section.
-        return rendered.length === 1 ? { type: "continue" as const } : { type: "end" as const };
-      },
-      { adapter: "markdown" },
-    );
+    await drive(story.play({ adapter: "markdown" }), ({ text }) => {
+      rendered.push(text);
+      // The root section renders first; advancing from it enters the first section.
+      return rendered.length === 1 ? { type: "continue" as const } : { type: "end" as const };
+    });
 
     expect(rendered.some((text) => text.includes("HI"))).toBe(true);
   });
