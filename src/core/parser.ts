@@ -12,7 +12,10 @@ interface Heading {
   depth: number;
   id: string;
   title: string;
+  /** Line the heading starts on — also the start of the section's `<script>` / `<style>` scope. */
   lineno: number;
+  /** First line of the section body: the heading line itself, or the line after it when the title is empty. */
+  bodyStart: number;
 }
 /** A raw `<script>` or `<style>` block with the line range it occupies. */
 interface SourceBlock {
@@ -91,15 +94,16 @@ async function resolveParseOptions(options?: Partial<ParseStoryOptions>): Promis
 }
 
 /** Recursively validates the modules of a ParsedSection tree after placeholder IDs are replaced. */
-async function validateModules(section: ParsedSection, parentPath?: string[]): Promise<void> {
-  const path = parentPath ? [...parentPath, section.id] : undefined;
+async function validateModules(section: ParsedSection, path?: string[]): Promise<void> {
   if (section.scripts.length) {
     const merged = await mergeScripts(section.scripts, path);
     SectionModuleSchema.parse(merged);
     assertHelperNames(merged.helpers);
   }
+  // The root section itself carries no path, so its module ids stay unprefixed.
+  const childPath = [...(path ?? []), section.id];
   for (const child of section.children) {
-    await validateModules(child, parentPath ? [...parentPath, section.id] : [section.id]);
+    await validateModules(child, childPath);
   }
 }
 
@@ -132,6 +136,9 @@ export async function parseStorySource(source: string, options?: Partial<ParseSt
   const PLACEHOLDER_PREFIX = "PLACEHOLDER_";
   const idGenerator = new StableIdGenerator();
   let placeholderIndex = 0;
+  const nextPlaceholderId = () => `${PLACEHOLDER_PREFIX}${placeholderIndex++}`;
+  const isPlaceholder = (id: string) => id.startsWith(PLACEHOLDER_PREFIX);
+  const rootPlaceholderId = nextPlaceholderId();
 
   source = await expandIncludes(source, parseOptions);
   source = source.replace(/^\ufeff/, "").replace(/\r\n?/g, "\n");
@@ -173,10 +180,11 @@ export async function parseStorySource(source: string, options?: Partial<ParseSt
         }
         idGenerator.reserve(id);
       } else {
-        id = `${PLACEHOLDER_PREFIX}${placeholderIndex++}`;
+        id = nextPlaceholderId();
       }
 
-      headings.push({ depth, id, title, lineno: token.map[0] });
+      const lineno = token.map[0];
+      headings.push({ depth, id, title, lineno, bodyStart: title ? lineno : lineno + 1 });
     } else if (token.type === "html_block" && token.map) {
       const matchScript = /^[\s]*<script>(.*)<\/script>[\s]*$/s.exec(token.content);
       if (matchScript) {
@@ -198,27 +206,26 @@ export async function parseStorySource(source: string, options?: Partial<ParseSt
     return !frontMatterRanges.some(([from, to]) => h.lineno >= from && h.lineno < to);
   });
 
-  // ── Pass 2: build heading tree ───────────────────────────────────────────
-  type HeadingNode = { heading: Heading; children: HeadingNode[] };
+  // ── Pass 2: build the section tree ───────────────────────────────────────
+  // The root is a synthetic depth-0 node spanning the whole source, so every
+  // section — root included — is built by the same rules in pass 3.
+  type SectionNode = { heading: Heading; children: SectionNode[] };
 
-  const rootChildren: HeadingNode[] = [];
-  const stack: { depth: number; node: HeadingNode }[] = [];
+  const rootNode: SectionNode = {
+    heading: { depth: 0, id: rootPlaceholderId, title: "", lineno: 0, bodyStart: 0 },
+    children: [],
+  };
+  const stack: SectionNode[] = [rootNode];
 
   for (const heading of filteredHeadings) {
-    // Pop until we find a parent (stack top has depth < heading.depth)
-    while (stack.length && stack[stack.length - 1].depth >= heading.depth) {
+    // Pop until the stack top is shallower than this heading (root always stays).
+    while (stack.length > 1 && stack[stack.length - 1].heading.depth >= heading.depth) {
       stack.pop();
     }
 
-    const node: HeadingNode = { heading, children: [] };
-
-    if (!stack.length) {
-      rootChildren.push(node);
-    } else {
-      stack[stack.length - 1].node.children.push(node);
-    }
-
-    stack.push({ depth: heading.depth, node });
+    const node: SectionNode = { heading, children: [] };
+    stack[stack.length - 1].children.push(node);
+    stack.push(node);
   }
 
   // ── Pass 3: build ParsedSection tree ──────────────────────────────────────
@@ -236,29 +243,19 @@ export async function parseStorySource(source: string, options?: Partial<ParseSt
 
   const lines = source.split("\n");
 
-  async function buildSection(
-    heading: Heading,
-    childNodes: HeadingNode[],
-    parentPath: string[],
-  ): Promise<ParsedSection> {
-    const path = [...parentPath, heading.id];
+  async function buildSection({ heading, children: childNodes }: SectionNode): Promise<ParsedSection> {
+    // Placeholders are resolved here, in document (pre-order) order, so generated ids stay stable.
+    const id = isPlaceholder(heading.id) ? idGenerator.next() : heading.id;
 
-    // Compute template end line:
-    // - If this section has children, end at the first child's heading line
-    // - Otherwise, find the next heading at same or higher level
-    let endLine: number;
-    if (childNodes.length) {
-      endLine = childNodes[0].heading.lineno;
-    } else {
-      // Find the next heading after this one with depth <= this depth
-      const nextSibling = filteredHeadings.find((h) => h.lineno > heading.lineno && h.depth <= heading.depth);
-      endLine = nextSibling ? nextSibling.lineno : lines.length;
-    }
+    // A section ends where its first child begins; a childless section ends at
+    // the next heading that is not nested inside it.
+    const endLine = childNodes.length
+      ? childNodes[0].heading.lineno
+      : (filteredHeadings.find((h) => h.lineno > heading.lineno && h.depth <= heading.depth)?.lineno ?? lines.length);
 
-    const templateStart = heading.title ? heading.lineno : heading.lineno + 1;
     const template = lines
-      .slice(templateStart, endLine)
-      .filter((_, i) => !ignoredLines.has(templateStart + i))
+      .slice(heading.bodyStart, endLine)
+      .filter((_, i) => !ignoredLines.has(heading.bodyStart + i))
       .join("\n")
       .replace(/^\n+/, "");
 
@@ -267,14 +264,10 @@ export async function parseStorySource(source: string, options?: Partial<ParseSt
     const sectionStyles = getBlocksInScope(styleBlocks, heading.lineno, endLine);
 
     // Build children recursively
-    const children = await Promise.all(
-      childNodes.map(({ heading: childHeading, children: grandChildren }) =>
-        buildSection(childHeading, grandChildren, path),
-      ),
-    );
+    const children = await Promise.all(childNodes.map((child) => buildSection(child)));
 
     return {
-      id: heading.id,
+      id,
       title: heading.title,
       template,
       stylesheets: sectionStyles,
@@ -283,46 +276,12 @@ export async function parseStorySource(source: string, options?: Partial<ParseSt
     };
   }
 
-  // ── Root section ──────────────────────────────────────────────────────────
-  const firstHeadingLine = filteredHeadings.length ? filteredHeadings[0].lineno : lines.length;
-  const rootTemplateStart = 0;
-  const rootTemplate = lines
-    .slice(rootTemplateStart, firstHeadingLine)
-    .filter((_, i) => !ignoredLines.has(rootTemplateStart + i))
-    .join("\n")
-    .replace(/^\n+/, "");
+  const root = await buildSection(rootNode);
 
-  const rootScripts = getBlocksInScope(scripts, 0, firstHeadingLine);
-  const rootStyles = getBlocksInScope(styleBlocks, 0, firstHeadingLine);
-
-  const rootChildren2 = await Promise.all(
-    rootChildren.map(({ heading, children }) => buildSection(heading, children, [])),
-  );
-
-  // ── Pass 4: replace placeholder IDs ──────────────────────────────────────
-  function replacePlaceholderIds(section: ParsedSection): void {
-    if (section.id.startsWith(PLACEHOLDER_PREFIX)) {
-      section.id = idGenerator.next();
-    }
-    for (const child of section.children) {
-      replacePlaceholderIds(child);
-    }
-  }
-
-  const root: ParsedSection = {
-    id: idGenerator.next(),
-    title: "",
-    template: rootTemplate,
-    stylesheets: rootStyles,
-    scripts: rootScripts,
-    children: rootChildren2,
-  };
-  replacePlaceholderIds(root);
-
-  // Validate modules with replaced IDs (matching Section.fromParsed paths)
+  // Validate modules with resolved IDs (matching Section.fromParsed paths)
   await validateModules(root);
 
-  // ── Pass 5: validate full-path uniqueness ──────────────────────────────────
+  // ── Pass 4: validate full-path uniqueness ──────────────────────────────────
   validatePaths(root, "", new Set());
 
   return { metadata, root };

@@ -121,15 +121,12 @@ export class Section {
   }
 
   /** Construct a Section tree recursively from parser output. */
-  static async fromParsed(parsed: ParsedSection, parentPath?: string[]): Promise<Section> {
+  static async fromParsed(parsed: ParsedSection, path?: string[]): Promise<Section> {
     // Root scripts use no sectionPath so module IDs match parser validation,
     // avoiding double execution via ES module cache dedup.
-    const sectionModule = parentPath
-      ? await mergeScripts(parsed.scripts, [...parentPath, parsed.id])
-      : await mergeScripts(parsed.scripts);
-    const children = await Promise.all(
-      parsed.children.map((child) => Section.fromParsed(child, parentPath ? [...parentPath, parsed.id] : [parsed.id])),
-    );
+    const sectionModule = await mergeScripts(parsed.scripts, path);
+    const childPath = [...(path ?? []), parsed.id];
+    const children = await Promise.all(parsed.children.map((child) => Section.fromParsed(child, childPath)));
     return new Section({
       id: parsed.id,
       title: parsed.title,
