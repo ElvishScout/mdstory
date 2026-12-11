@@ -3,7 +3,7 @@ import type { InputType } from "./adapter.js";
 import type { Story } from "./story.js";
 import type { RenderOptions, RenderResult } from "./renderer.js";
 import type { HookParam } from "./section.js";
-import { unwrap, wrap } from "../utils/index.js";
+import { unwrap, wrap, type TemplateData } from "../utils/index.js";
 
 /** Reason a play loop was aborted. */
 export type StorySessionAbortReason = "restart" | "load";
@@ -74,8 +74,16 @@ export interface PlayOptions extends RenderOptions {
    * hook as {@link HookParam.env}. Defaults to an empty object.
    */
   env?: Env;
-  /** Log the current path and merged scope before each render. */
+  /**
+   * Log the current path and merged scope before each render.
+   * Defaults to `window.MDSTORY.debug`; pass an explicit value to override it.
+   */
   debug?: boolean;
+}
+
+/** Whether the injected `window.MDSTORY.debug` flag (from `mdstory build`) enables debug logging. */
+function isInjectedDebug(): boolean {
+  return (globalThis as { MDSTORY?: TemplateData }).MDSTORY?.debug === true;
 }
 
 function parseInput(type: InputType, text: string | null) {
@@ -380,7 +388,7 @@ export class StorySession {
       return null;
     }
 
-    if (options.debug) {
+    if (options.debug ?? isInjectedDebug()) {
       const renderScope = this.buildRenderScope(path);
       console.log("--- [debug] path:", path.join(".") || "(root)");
       console.log("--- [debug] scope:", JSON.stringify(renderScope, null, 2));

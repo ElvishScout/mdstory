@@ -10,34 +10,30 @@ import { parseStorySource } from "../../src/index.ts";
 
 const placeholderFile = path.resolve(__dirname, "placeholder.md");
 
-const virtualModuleId = "virtual:placeholder-story";
-const resolvedVirtualModuleId = "\0" + virtualModuleId;
-
-// placeholder.md 作为虚拟模块在 load 时实时解析，
-// 文件变化时使模块失效并整页刷新，保证 dev 下内容始终最新
+// 把 placeholder.md 解析后按构建时的约定注入为 window.MDSTORY，模板无需感知注入数据：
+// - dev：每次请求实时解析，文件变化时整页刷新，保证内容始终最新
+// - build：用 `??=` 兜底，产物未被 mdstory build 注入时展示 placeholder，
+//   被注入时以注入的数据为准（injectTemplateData 的赋值会覆盖它）
 function placeholderStory(): Plugin {
   return {
     name: "placeholder-story",
-    resolveId(id) {
-      if (id === virtualModuleId) {
-        return resolvedVirtualModuleId;
-      }
-    },
-    async load(id) {
-      if (id === resolvedVirtualModuleId) {
-        const source = await fs.readFile(placeholderFile, "utf-8");
-        const parsedStory = await parseStorySource(source);
-        return `export default ${JSON.stringify(parsedStory)};`;
-      }
+    async transformIndexHtml() {
+      const source = await fs.readFile(placeholderFile, "utf-8");
+      const parsedStory = await parseStorySource(source);
+      // 与 injectTemplateData 一致：转义 `<`，避免 JSON 提前结束 <script>
+      const data = JSON.stringify({ parsedStory }).replace(/</g, "\\u003c");
+      return [
+        {
+          tag: "script",
+          children: `window.MDSTORY ??= ${data};`,
+          injectTo: "head",
+        },
+      ];
     },
     configureServer(server) {
       server.watcher.add(placeholderFile);
       server.watcher.on("change", (changed) => {
         if (path.resolve(changed) === placeholderFile) {
-          const mod = server.moduleGraph.getModuleById(resolvedVirtualModuleId);
-          if (mod) {
-            server.moduleGraph.invalidateModule(mod);
-          }
           server.ws.send({ type: "full-reload" });
         }
       });

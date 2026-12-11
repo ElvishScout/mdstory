@@ -1,15 +1,11 @@
 <script lang="ts">
-  import { type Story, fromParsed } from "../../../src";
-  import { parseKeyValuePairs } from "../../../src/utils";
+  import { type Story, useInjected } from "../../../src";
   import StoryPlayer from "./components/StoryPlayer.svelte";
   import { dataUrlToBlob } from "./lib/utils";
   import type { TemplateOptions } from "./types";
 
-  import placeholderStory from "virtual:placeholder-story";
-
   let story: Story | undefined = $state();
   let options: TemplateOptions | undefined = $state();
-  let debug: boolean = $state(false);
   let headerVisible: boolean = $state(true);
   let playerRef: StoryPlayer | null = $state(null);
   let loadInputRef: HTMLInputElement | null = $state(null);
@@ -18,28 +14,21 @@
 
   $effect(() => {
     const originalTitle = document.title;
-    const searchParams = new URLSearchParams(location.search);
-
-    // 由 mdstory build 注入；模板 dev 模式下不存在，回退到默认值与 placeholder.md
-    const data = window.MDSTORY;
-    const templateOptions: Record<string, unknown> = data?.options ?? {};
-    options = parseKeyValuePairs(searchParams.entries(), structuredClone(templateOptions));
-    debug = data?.debug ?? false;
-
-    const parsedStory = structuredClone(data?.parsedStory ?? placeholderStory);
 
     const assetUrls: string[] = [];
-    for (const asset of Object.values(parsedStory.metadata.assets ?? {})) {
-      if (asset.url.startsWith("data:")) {
-        const objectUrl = URL.createObjectURL(dataUrlToBlob(asset.url));
-        assetUrls.push(objectUrl);
-        asset.url = objectUrl;
-      }
-    }
 
-    fromParsed(parsedStory).then((s) => {
+    useInjected<TemplateOptions>().then(({ story: s, options: o }) => {
+      for (const asset of Object.values(s.assets)) {
+        if (asset.url.startsWith("data:")) {
+          const objectUrl = URL.createObjectURL(dataUrlToBlob(asset.url));
+          assetUrls.push(objectUrl);
+          asset.url = objectUrl;
+        }
+      }
+
       document.title = s.title;
       story = s;
+      options = o;
     });
 
     window.addEventListener("scroll", handleWindowScroll);
@@ -110,7 +99,7 @@
 <div class="relative min-h-screen pb-[33vh] flex flex-col *:grow">
   {#if story}
     <div class="px-2 sm:px-12">
-      <StoryPlayer {story} {options} {debug} bind:this={playerRef} />
+      <StoryPlayer {story} {options} bind:this={playerRef} />
     </div>
     {#if options?.showHeader}
       <div

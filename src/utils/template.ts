@@ -1,13 +1,6 @@
 import type { TemplateOptions } from "../core/definitions.js";
 import type { ParsedStory } from "../core/parser.js";
 
-/**
- * Comment an HTML template must contain inside a `<script>` block;
- * {@link injectTemplateData} replaces it with the injected data and throws
- * when it is missing.
- */
-export const TEMPLATE_PLACEHOLDER = "/* __MDSTORY_SCRIPT__ */";
-
 /** Data injected into an HTML template as `window.MDSTORY`. */
 export interface TemplateData {
   /** Parsed story to play. */
@@ -19,20 +12,54 @@ export interface TemplateData {
 }
 
 /**
- * Injects `data` into an HTML template by replacing {@link TEMPLATE_PLACEHOLDER}
- * with a statement assigning `window.MDSTORY`. Undefined fields are omitted
- * from the payload; `<` is escaped as `\u003c` so the JSON cannot terminate the
- * surrounding `<script>` block.
- *
- * @throws If the template does not contain the placeholder.
+ * Blanks out regions whose contents must not be read as markup — HTML comments
+ * and the raw text of `<script>` / `<style>` blocks, including unterminated
+ * ones. Every other index is preserved, so a match found in the masked copy
+ * maps onto the same position in the original template.
  */
-export function injectTemplateData(template: string, data: TemplateData) {
-  if (!template.includes(TEMPLATE_PLACEHOLDER)) {
-    throw new Error(`Template is missing the ${TEMPLATE_PLACEHOLDER} placeholder.`);
+function maskRawText(template: string): string {
+  return template.replace(/<!--[\s\S]*?(?:-->|$)|<(script|style)\b[^>]*>[\s\S]*?(?:<\/\1\s*>|$)/gi, (region) =>
+    region.replace(/[^\n]/g, " "),
+  );
+}
+
+/**
+ * Injects `data` into an HTML template as a `<script>` tag assigning
+ * `window.MDSTORY`, placed just before `</head>` so it runs before any
+ * template script. Templates without a `<head>` fall back to before `<body>`,
+ * after `<head>`, or the start of the document. Tags inside comments and
+ * `<script>` / `<style>` blocks are ignored when locating the insertion point.
+ *
+ * Undefined fields are omitted from the payload; `<` is escaped as `\u003c`
+ * so the JSON cannot terminate the surrounding `<script>` block, and
+ * U+2028 / U+2029 are escaped for pre-ES2019 parsers.
+ */
+export function injectTemplateData(template: string, data: TemplateData): string {
+  // `<` keeps the JSON from terminating the script block (or opening a
+  // comment); U+2028 / U+2029 are escaped for pre-ES2019 parsers.
+  const payload = JSON.stringify(data).replace(
+    /<|\u2028|\u2029/g,
+    (char) => `\\u${char.charCodeAt(0).toString(16).padStart(4, "0")}`,
+  );
+  const script = `<script>window.MDSTORY = ${payload};</script>`;
+
+  const insertAt = (index: number) => template.slice(0, index) + script + template.slice(index);
+  const masked = maskRawText(template);
+
+  const headClose = /<\/head\s*>/i.exec(masked);
+  if (headClose) {
+    return insertAt(headClose.index);
   }
 
-  const injectedScript = `window.MDSTORY = ${JSON.stringify(data)};`;
+  const bodyOpen = /<body(?:\s[^>]*)?>/i.exec(masked);
+  if (bodyOpen) {
+    return insertAt(bodyOpen.index);
+  }
 
-  // A function replacement keeps `$`-patterns in the story text literal.
-  return template.replace(TEMPLATE_PLACEHOLDER, () => injectedScript.replace(/</g, "\\u003c"));
+  const headOpen = /<head(?:\s[^>]*)?>/i.exec(masked);
+  if (headOpen) {
+    return insertAt(headOpen.index + headOpen[0].length);
+  }
+
+  return script + template;
 }

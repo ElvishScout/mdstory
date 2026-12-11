@@ -2,7 +2,7 @@ import { describe, it, expect } from "vitest";
 import { parseKeyValuePairs } from "../src/utils/object.js";
 import { StableIdGenerator } from "../src/utils/id.js";
 import { mergeScripts } from "../src/utils/script.js";
-import { injectTemplateData, TEMPLATE_PLACEHOLDER, type TemplateData } from "../src/utils/template.js";
+import { injectTemplateData, type TemplateData } from "../src/utils/template.js";
 import type { ParsedStory } from "../src/core/parser.js";
 
 // ---------------------------------------------------------------------------
@@ -252,20 +252,31 @@ describe("mergeScripts", () => {
 // ---------------------------------------------------------------------------
 
 describe("injectTemplateData", () => {
-  const template = `<html><head><script>${TEMPLATE_PLACEHOLDER}</script></head></html>`;
+  const template = `<html><head><meta charset="UTF-8" /></head><body></body></html>`;
 
   const story: ParsedStory = {
     metadata: { title: "Test" },
     root: { id: "root", title: "", template: "Hello", stylesheets: [], scripts: [], children: [] },
   };
 
-  /** Runs the injected `<script>` content against a fake `window`. */
+  /** Runs every injected `<script>` against one fake `window`, in document order. */
   function evaluate(html: string): Record<string, unknown> {
-    const code = /<script>([\s\S]*?)<\/script>/.exec(html)?.[1];
-    expect(code).toBeDefined();
+    const codes = [...html.matchAll(/<script>(window\.MDSTORY = [\s\S]*?)<\/script>/g)].map((match) => match[1]);
+    expect(codes.length).toBeGreaterThan(0);
     const window: Record<string, unknown> = {};
-    new Function("window", code!)(window);
+    for (const code of codes) {
+      new Function("window", code)(window);
+    }
     return window;
+  }
+
+  /** Drops the injected scripts, leaving the template as it was. */
+  function stripInjected(html: string): string {
+    return html.replace(/<script>window\.MDSTORY = [\s\S]*?<\/script>/g, "");
+  }
+
+  function injectInto(source: string): string {
+    return injectTemplateData(source, { parsedStory: story });
   }
 
   it("assigns the data to window.MDSTORY", () => {
@@ -298,7 +309,146 @@ describe("injectTemplateData", () => {
     expect((evaluate(html).MDSTORY as TemplateData).parsedStory.root.template).toBe("</script><!-- <b>");
   });
 
-  it("throws when the template has no placeholder", () => {
-    expect(() => injectTemplateData("<html></html>", { parsedStory: story })).toThrow(TEMPLATE_PLACEHOLDER);
+  it("injects a script tag just before </head>", () => {
+    const html = injectTemplateData(template, { parsedStory: story });
+    expect(html).toContain("<script>window.MDSTORY = ");
+    expect(html.indexOf("<script>window.MDSTORY")).toBeGreaterThan(html.indexOf("<meta charset"));
+    expect(html.indexOf("<script>window.MDSTORY")).toBeLessThan(html.indexOf("</head>"));
+  });
+
+  it("falls back to before <body> when there is no </head>", () => {
+    const html = injectTemplateData(`<html><body><div id="app"></div></body></html>`, { parsedStory: story });
+    expect(html.indexOf("<script>window.MDSTORY")).toBeLessThan(html.indexOf("<body>"));
+  });
+
+  it("prepends when the template has neither head nor body", () => {
+    const html = injectTemplateData(`<div id="app"></div>`, { parsedStory: story });
+    expect(html.startsWith("<script>window.MDSTORY = ")).toBe(true);
+  });
+
+  // ── Insertion point ───────────────────────────────────────────────────────
+
+  it("leaves the rest of the template untouched", () => {
+    const source = `<html><head><script>console.log("head")</script></head><body><script>console.log("body")</script></body></html>`;
+    expect(stripInjected(injectInto(source))).toBe(source);
+  });
+
+  it("matches the head tags regardless of case and attributes", () => {
+    const html = injectInto(`<HTML><HEAD lang="en"><title>x</title></HEAD><BODY></BODY></HTML>`);
+    expect(html.indexOf("<script>window.MDSTORY")).toBeGreaterThan(html.indexOf("<title>"));
+    expect(html.indexOf("<script>window.MDSTORY")).toBeLessThan(html.indexOf("</HEAD>"));
+  });
+
+  it("tolerates whitespace inside the closing head tag", () => {
+    const html = injectInto(`<html><head><title>x</title></head ><body></body></html>`);
+    expect(html.indexOf("<script>window.MDSTORY")).toBeLessThan(html.indexOf("</head >"));
+  });
+
+  it("injects after <head> when it is never closed and there is no body", () => {
+    const html = injectInto(`<html><head><meta charset="UTF-8" /></html>`);
+    expect(html.startsWith(`<html><head><script>window.MDSTORY = `)).toBe(true);
+  });
+
+  it("injects before <body> with attributes", () => {
+    const html = injectInto(`<html><body class="dark" data-x="1"><div id="app"></div></body></html>`);
+    expect(html.indexOf("<script>window.MDSTORY")).toBeLessThan(html.indexOf(`<body class="dark"`));
+  });
+
+  it("does not mistake lookalike tags for <head> or <body>", () => {
+    const html = injectInto(`<header>nav</header><bodyguard>x</bodyguard>`);
+    expect(html.startsWith("<script>window.MDSTORY = ")).toBe(true);
+  });
+
+  it("ignores </head> inside an HTML comment", () => {
+    const html = injectInto(`<html><head><!-- </head> --><title>x</title></head><body></body></html>`);
+    expect(html.indexOf("<script>window.MDSTORY")).toBeGreaterThan(html.indexOf("-->"));
+    expect(html.indexOf("<script>window.MDSTORY")).toBeLessThan(html.lastIndexOf("</head>"));
+  });
+
+  it("ignores </head> inside an inline script", () => {
+    const html = injectInto(`<html><head><script>const close = "</head>";</script></head><body></body></html>`);
+    expect(html.indexOf("<script>window.MDSTORY")).toBeGreaterThan(html.indexOf(`const close`));
+    expect(html.indexOf("<script>window.MDSTORY")).toBeLessThan(html.lastIndexOf("</head>"));
+  });
+
+  it("ignores </head> inside a style block", () => {
+    const html = injectInto(`<html><head><style>.x::after { content: "</head>"; }</style></head><body></body></html>`);
+    expect(html.indexOf("<script>window.MDSTORY")).toBeGreaterThan(html.indexOf("content:"));
+    expect(html.indexOf("<script>window.MDSTORY")).toBeLessThan(html.lastIndexOf("</head>"));
+  });
+
+  it("ignores an unterminated comment", () => {
+    const html = injectInto(`<div id="app"></div><!-- </head>`);
+    expect(html.startsWith("<script>window.MDSTORY = ")).toBe(true);
+  });
+
+  it("returns only the script for an empty template", () => {
+    const html = injectInto("");
+    expect(html.startsWith("<script>window.MDSTORY = ")).toBe(true);
+    expect(html.endsWith("</script>")).toBe(true);
+    expect(evaluate(html).MDSTORY).toEqual({ parsedStory: story });
+  });
+
+  it("lets the last injection win when applied twice", () => {
+    const first = { parsedStory: story };
+    const second: TemplateData = { parsedStory: { ...story, metadata: { title: "Second" } } };
+    const html = injectTemplateData(injectTemplateData(template, first), second);
+    expect((evaluate(html).MDSTORY as TemplateData).parsedStory.metadata.title).toBe("Second");
+  });
+
+  // ── Payload escaping ──────────────────────────────────────────────────────
+
+  it("never adds a closing script tag from the payload", () => {
+    const tricky: ParsedStory = {
+      ...story,
+      root: { ...story.root, template: `</script></SCRIPT ></script\n><!-- <script>` },
+    };
+    const source = `<html><head></head><body><script>console.log("x")</script></body></html>`;
+    const html = injectTemplateData(source, { parsedStory: tricky });
+    const closings = (html.match(/<\/script/gi) ?? []).length;
+    expect(closings).toBe((source.match(/<\/script/gi) ?? []).length + 1);
+    expect((evaluate(html).MDSTORY as TemplateData).parsedStory.root.template).toBe(tricky.root.template);
+  });
+
+  it("escapes U+2028 and U+2029 so the payload stays on one line", () => {
+    const tricky: ParsedStory = {
+      ...story,
+      root: { ...story.root, template: "line\u2028separator\u2029paragraph" },
+    };
+    const html = injectTemplateData(template, { parsedStory: tricky });
+    expect(html).not.toContain("\u2028");
+    expect(html).not.toContain("\u2029");
+    expect((evaluate(html).MDSTORY as TemplateData).parsedStory.root.template).toBe(
+      "line\u2028separator\u2029paragraph",
+    );
+  });
+
+  it("preserves non-ASCII text", () => {
+    const tricky: ParsedStory = {
+      ...story,
+      metadata: { title: "📖 故事" },
+      root: { ...story.root, template: "こんにちは — ¡hola!" },
+    };
+    const window = evaluate(injectTemplateData(template, { parsedStory: tricky }));
+    expect(window.MDSTORY).toEqual({ parsedStory: tricky });
+  });
+
+  it("keeps nested structures and empty objects intact", () => {
+    const tricky: ParsedStory = {
+      metadata: {},
+      root: {
+        id: "root",
+        title: "",
+        template: "",
+        stylesheets: [],
+        scripts: [],
+        children: [
+          { id: "a", title: "A", template: "a", stylesheets: ["b{}"], scripts: [], children: [] },
+          { id: "b", title: "B", template: "b", stylesheets: [], scripts: ["export default {};"], children: [] },
+        ],
+      },
+    };
+    const window = evaluate(injectTemplateData(template, { parsedStory: tricky, options: {} }));
+    expect(window.MDSTORY).toEqual({ parsedStory: tricky, options: {} });
   });
 });

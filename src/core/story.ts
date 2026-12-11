@@ -1,15 +1,16 @@
 import type { Assets, Metadata } from "./schema.js";
+import type { TemplateOptions } from "./definitions.js";
 import { Section } from "./section.js";
 import type { ParsedStory, ParseStoryOptions } from "./parser.js";
 import { parseStorySource } from "./parser.js";
-import { loadSource, normalizePath } from "../utils/index.js";
+import { loadSource, normalizePath, parseKeyValuePairs, type TemplateData } from "../utils/index.js";
 import { StorySession } from "./session.js";
 import type { PlayOptions, StoryPrompt, StorySessionSavedData } from "./session.js";
 
 /**
  * Story runtime containing core playback logic.
  * Wraps a root Section tree. Construct via `fromSource(source)`,
- * `fromPath(path)`, `fromParsed(parsedStory)`, or manually.
+ * `fromPath(path)`, `fromParsed(parsedStory)`, `useInjected()`, or manually.
  */
 export class Story {
   /** Story metadata collected from front-matter. */
@@ -124,6 +125,38 @@ export class Story {
 export async function fromParsed(parsed: ParsedStory): Promise<Story> {
   const root = await Section.fromParsed(parsed.root);
   return new Story(root, parsed.metadata);
+}
+
+/** Result of {@link useInjected}. */
+export interface InjectedStory<T extends TemplateOptions = TemplateOptions> {
+  /** Story built from the injected parsed story. */
+  story: Story;
+  /** Injected template options, with URL query parameters applied on top. */
+  options: T;
+}
+
+/**
+ * Creates a Story from the data `mdstory build` injects into a template.
+ *
+ * The injected global stays transparent to templates: they call this without
+ * knowing where the data comes from. URL query parameters override the
+ * injected template options (`?showHeader=false`).
+ *
+ * @throws If no story has been injected (e.g. outside a built template).
+ */
+export async function useInjected<T extends TemplateOptions = TemplateOptions>(): Promise<InjectedStory<T>> {
+  const data = (globalThis as { MDSTORY?: TemplateData }).MDSTORY;
+  if (!data?.parsedStory) {
+    throw new Error("No story has been injected (window.MDSTORY.parsedStory is missing).");
+  }
+
+  const story = await fromParsed(data.parsedStory);
+  const options = parseKeyValuePairs(
+    new URLSearchParams(globalThis.location?.search ?? "").entries(),
+    structuredClone(data.options ?? {}),
+  );
+
+  return { story, options: options as T };
 }
 
 /** Parses a story source string and creates a Story instance. */

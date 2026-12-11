@@ -22,10 +22,9 @@
   interface Props {
     story: Story;
     options?: TemplateOptions;
-    debug?: boolean;
   }
 
-  let { story, options = {}, debug = false }: Props = $props();
+  let { story, options = {} }: Props = $props();
 
   let messageGroups: PromptProps[][] = $state([]);
   let messageBuffer: PromptProps[] = [];
@@ -66,7 +65,7 @@
 
     session = story.session(data ?? undefined);
     session
-      .play(prompt, { adapter: "html", helpers: customHelpers, debug })
+      .play(prompt, { adapter: "html", helpers: customHelpers })
       .then(() => {
         if (messageBuffer.length) {
           messageGroups.push(messageBuffer);

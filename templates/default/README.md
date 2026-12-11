@@ -40,22 +40,16 @@ npx mdstory build story.md -O showHeader=true
 | `width` / `height` | 尺寸                                                |
 | `label`            | 若提供，则包装在 `<figure>` 中并显示 `<figcaption>` |
 
-## 数据注入约定
+## 故事与选项
 
-`mdstory build` 会读取模板 HTML，把其中的 `/* __MDSTORY_SCRIPT__ */` 注释替换为：
+模板通过 `useInjected()` 拿到要播放的故事和选项：
 
-```js
-window.MDSTORY = {
-  parsedStory: { /* 解析后的故事 JSON */ },
-  options: { /* -O 传入的选项 */ },
-  debug: false, // --debug
-};
+```ts
+const { story, options } = await useInjected();
 ```
 
-- 占位符必须位于 `<script>` 块内，并保留到构建产物 `dist/index.html` 中；缺失时 `mdstory build` 报错。
-- `options` 与 `debug` 可省略，模板需自行兜底。
-- `options` 会被 URL 查询参数覆盖（`?showHeader=false`），`debug` 不会。
-- 自定义模板（`mdstory build -t <path.html>`）同样需要遵守这个约定，并自行读取 `window.MDSTORY`。
+- `story`：已构建好的 `Story`，交给 `StoryPlayer` 即可。
+- `options`：`mdstory build -O key=value` 传入的选项，会被 URL 查询参数覆盖（`?showHeader=false`）；未提供的选项由模板自行兜底。
 
 ## 本地开发
 
@@ -67,6 +61,8 @@ npm install
 npm run dev
 ```
 
+`vite.config.ts` 会解析 `placeholder.md` 作为 dev 下的故事来源，模板代码与构建产物完全一致。
+
 修改 `placeholder.md` 或 `src/` 下的源码，Vite 会热更新。
 
 构建产物（`mdstory build` 实际使用的模板）：
@@ -75,26 +71,25 @@ npm run dev
 npm run build
 ```
 
-产物输出到 `dist/index.html`，CSS/JS 会被内联为单文件。
+产物输出到 `dist/index.html`，CSS/JS 会被内联为单文件；直接打开时展示 placeholder 故事。
 
 ## 文件结构
 
 ```
 templates/default/
-├── index.html              # HTML 入口，<script> 内保留 /* __MDSTORY_SCRIPT__ */ 占位注释
+├── index.html              # HTML 入口
 ├── placeholder.md          # 本地开发时的占位故事
 ├── src/
 │   ├── main.ts             # 挂载应用
-│   ├── App.svelte          # 顶层布局：读取注入数据、标题栏、保存/加载
+│   ├── App.svelte          # 顶层布局：调用 useInjected()、标题栏、保存/加载
 │   ├── components/
 │   │   └── StoryPlayer.svelte  # 场景渲染与交互
 │   ├── lib/
 │   │   ├── helpers.ts      # 本模板额外的 Handlebars helper
 │   │   └── utils.ts        # HTML 处理工具
 │   ├── types.ts            # 本模板扩展的选项类型
-│   ├── app.css             # Tailwind CSS 与场景样式
-│   └── global.d.ts         # window 全局变量声明
-└── vite.config.ts          # 解析 placeholder.md 并打包为单文件
+│   └── app.css             # Tailwind CSS 与场景样式
+└── vite.config.ts          # 解析 placeholder.md 作为 dev 故事来源，打包为单文件
 ```
 
 关于 MdStory 的故事语法与 CLI 用法，请参阅项目根目录的文档。
