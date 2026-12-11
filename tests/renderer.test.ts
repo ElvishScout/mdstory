@@ -1,6 +1,9 @@
 import { describe, it, expect } from "vitest";
 import { renderTemplate } from "../src/core/renderer.js";
+import { precompileTemplate } from "../src/core/parser.js";
+import type { RenderOptions } from "../src/core/renderer.js";
 import type { HelperFn, HelperParam, RenderAdapter } from "../src/core/adapter.js";
+import type { Scope } from "../src/core/definitions.js";
 
 const plainAdapter: RenderAdapter = {
   format: "markdown",
@@ -11,9 +14,16 @@ const plainAdapter: RenderAdapter = {
   },
 };
 
+/** Precompiles `template` for the format the options render with, then renders it. */
+function render(template: string, scope: Scope, options: RenderOptions = {}) {
+  const { adapter } = options;
+  const format = typeof adapter === "object" ? adapter.format : (adapter ?? "markdown");
+  return renderTemplate(precompileTemplate(template, format), scope, options);
+}
+
 describe("renderTemplate built-in controls", () => {
   it("collects inputs and navs and renders them through the adapter", () => {
-    const result = renderTemplate(
+    const result = render(
       `{{input "number" age=18}}{{input "boolean" brave=true}}{{#nav "t"}}go{{/nav}}{{#nav null}}end{{/nav}}`,
       {},
       { adapter: plainAdapter },
@@ -31,20 +41,20 @@ describe("renderTemplate built-in controls", () => {
   });
 
   it("defaults the input type to string and the linebreak count to one", () => {
-    const result = renderTemplate(`{{input name="x"}}{{linebreak}}`, {}, { adapter: plainAdapter });
+    const result = render(`{{input name="x"}}{{linebreak}}`, {}, { adapter: plainAdapter });
 
     expect(result.inputs).toEqual([{ name: "name", type: "string", value: "x" }]);
     expect(result.text).toBe("[in name:string:x]\n");
   });
 
   it("treats a nav without a target as the end of the story", () => {
-    const result = renderTemplate(`{{#nav}}end{{/nav}}`, {}, { adapter: plainAdapter });
+    const result = render(`{{#nav}}end{{/nav}}`, {}, { adapter: plainAdapter });
 
     expect(result.navs).toEqual([{ target: null, text: "end" }]);
   });
 
   it("ignores an input without a name", () => {
-    const result = renderTemplate(`{{input "string"}}`, {}, { adapter: plainAdapter });
+    const result = render(`{{input "string"}}`, {}, { adapter: plainAdapter });
 
     expect(result.inputs).toEqual([]);
     expect(result.text).toBe("");
@@ -61,7 +71,7 @@ describe("renderTemplate custom helpers", () => {
       },
     };
 
-    renderTemplate(`{{probe "a" gold=gold}}{{#probe}}inner {{name}}{{/probe}}`, { name: "N", gold: 3 }, { helpers });
+    render(`{{probe "a" gold=gold}}{{#probe}}inner {{name}}{{/probe}}`, { name: "N", gold: 3 }, { helpers });
 
     expect(seen[0]).toEqual({ args: ["a"], options: { gold: 3 }, children: undefined });
     expect(seen[1]).toEqual({ args: [], options: {}, children: "inner N" });
@@ -76,7 +86,7 @@ describe("renderTemplate custom helpers", () => {
       },
     };
 
-    renderTemplate(`{{probe}}`, { name: "N" }, { adapter: "html", helpers });
+    render(`{{probe}}`, { name: "N" }, { adapter: "html", helpers });
 
     expect(context?.format).toBe("html");
     expect(context?.scope).toEqual({ name: "N" });
@@ -90,7 +100,7 @@ describe("renderTemplate custom helpers", () => {
       raw: () => ({ text: "<b>raw</b>", raw: true }),
     };
 
-    const result = renderTemplate(`{{escaped}}{{raw}}`, {}, { adapter: "html", helpers });
+    const result = render(`{{escaped}}{{raw}}`, {}, { adapter: "html", helpers });
 
     expect(result.text).toContain("&lt;b&gt;escaped&lt;/b&gt;");
     expect(result.text).toContain("<b>raw</b>");
@@ -105,7 +115,7 @@ describe("renderTemplate custom helpers", () => {
       }),
     };
 
-    const result = renderTemplate(`{{choice "t"}}`, {}, { helpers });
+    const result = render(`{{choice "t"}}`, {}, { helpers });
 
     expect(result.navs).toEqual([{ target: "t", text: "jump" }]);
     expect(result.inputs).toEqual([{ name: "age", type: "number", value: 18 }]);
@@ -113,7 +123,19 @@ describe("renderTemplate custom helpers", () => {
 
   it("rejects custom helpers that shadow a built-in name", () => {
     for (const name of ["input", "nav", "linebreak"]) {
-      expect(() => renderTemplate(`x`, {}, { helpers: { [name]: () => "" } })).toThrow(/reserved/);
+      expect(() => render(`x`, {}, { helpers: { [name]: () => "" } })).toThrow(/reserved/);
     }
+  });
+});
+
+describe("renderTemplate formats", () => {
+  it("renders markdown templates verbatim and html templates escaped", () => {
+    expect(render("{{value}}", { value: "<b>" }).text).toBe("<b>");
+    expect(render("{{value}}", { value: "<b>" }, { adapter: "html" }).text).toContain("&lt;b&gt;");
+  });
+
+  it("rejects a template precompiled for another format", () => {
+    const precompiled = precompileTemplate("{{value}}", "markdown");
+    expect(() => renderTemplate(precompiled, {}, { adapter: "html" })).toThrow(/precompiled for "markdown"/);
   });
 });

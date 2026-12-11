@@ -1,6 +1,6 @@
 import { describe, it, expect } from "vitest";
 import { parseStorySource } from "../src/core/parser.js";
-import type { IncludeResolver } from "../src/core/parser.js";
+import type { IncludeResolver, ParsedSection } from "../src/core/parser.js";
 
 // ---------------------------------------------------------------------------
 // Helpers
@@ -20,11 +20,15 @@ function fakeInclude(files: Record<string, string>): IncludeResolver {
   };
 }
 
+/** Parses a story and collects every section's raw template through the parser visitor. */
 async function parse(src: string, includes?: Record<string, string>) {
-  return parseStorySource(src, {
+  const templates = new WeakMap<ParsedSection, string>();
+  const story = await parseStorySource(src, {
     base: "/test/story.md",
     resolveInclude: includes ? fakeInclude(includes) : undefined,
+    onTemplate: (template, section) => templates.set(section, template),
   });
+  return { ...story, templateOf: (section: ParsedSection) => templates.get(section) ?? "" };
 }
 
 const SCRIPT_DEFAULT = "<script>\nexport default { onEnter() {} };\n</script>";
@@ -42,7 +46,7 @@ describe("parseStorySource", () => {
       expect(r.metadata).toEqual({});
       expect(r.root.id).toMatch(/^id_\d+$/);
       expect(r.root.title).toBe("");
-      expect(r.root.template).toBe("");
+      expect(r.templateOf(r.root)).toBe("");
       expect(r.root.children).toEqual([]);
       expect(r.root.scripts).toEqual([]);
       expect(r.root.stylesheets).toEqual([]);
@@ -51,15 +55,15 @@ describe("parseStorySource", () => {
     it("parses source with only body text (no headings)", async () => {
       const r = await parse("Just some prose.\nNo headings here.");
       expect(r.root.title).toBe("");
-      expect(r.root.template).toContain("Just some prose.");
+      expect(r.templateOf(r.root)).toContain("Just some prose.");
       expect(r.root.children).toEqual([]);
     });
 
     it("parses root content before first h1 as root template", async () => {
       const r = await parse("Preamble text.\nMore preamble.\n\n# Story Title\n\nSome story content.");
       expect(r.root.title).toBe("");
-      expect(r.root.template).toContain("Preamble text.");
-      expect(r.root.template).toContain("More preamble.");
+      expect(r.templateOf(r.root)).toContain("Preamble text.");
+      expect(r.templateOf(r.root)).toContain("More preamble.");
     });
 
     it("parses h1 as root child section", async () => {
@@ -67,7 +71,7 @@ describe("parseStorySource", () => {
       expect(r.root.children).toHaveLength(1);
       expect(r.root.children[0].id).toBe("My Story");
       expect(r.root.children[0].title).toBe("My Story");
-      expect(r.root.children[0].template).toContain("# My Story");
+      expect(r.templateOf(r.root.children[0])).toContain("# My Story");
     });
 
     it("parses h1 with explicit id via attrs", async () => {
@@ -110,7 +114,7 @@ describe("parseStorySource", () => {
         "\n",
       );
       const r = await parse(src);
-      expect(r.root.template).toBe("");
+      expect(r.templateOf(r.root)).toBe("");
       expect(r.metadata.title).toBe("Test");
       expect(r.root.children.length).toBeGreaterThanOrEqual(1);
     });
@@ -121,7 +125,7 @@ describe("parseStorySource", () => {
     it("parses h1 → h2 full hierarchy", async () => {
       const src = ["Preamble.", "", "# Story", SCRIPT_DEFAULT, "", "## Chapter 1 {#ch1}", SCRIPT_DEFAULT, "", "## Chapter 2 {#ch2}"].join("\n");
       const r = await parse(src);
-      expect(r.root.template).toContain("Preamble.");
+      expect(r.templateOf(r.root)).toContain("Preamble.");
       expect(r.root.children).toHaveLength(1);
 
       const story = r.root.children[0];
@@ -162,25 +166,25 @@ describe("parseStorySource", () => {
       expect(story.id).toBe("Story");
 
       // Story template should contain its intro
-      expect(story.template).toContain("Story intro.");
+      expect(r.templateOf(story)).toContain("Story intro.");
       expect(story.scripts).toHaveLength(1);
 
       // Chapter 1
       const ch1 = story.children[0];
       expect(ch1.id).toBe("ch1");
       expect(ch1.title).toBe("Chapter 1");
-      expect(ch1.template).toContain("Chapter intro.");
+      expect(r.templateOf(ch1)).toContain("Chapter intro.");
       expect(ch1.scripts).toHaveLength(1);
       expect(ch1.children).toHaveLength(2);
 
       expect(ch1.children[0].id).toBe("s1");
       expect(ch1.children[0].title).toBe("Scene 1.1");
-      expect(ch1.children[0].template).toContain("Scene one body.");
+      expect(r.templateOf(ch1.children[0])).toContain("Scene one body.");
       expect(ch1.children[0].scripts).toHaveLength(1);
 
       expect(ch1.children[1].id).toBe("s2");
       expect(ch1.children[1].title).toBe("Scene 1.2");
-      expect(ch1.children[1].template).toContain("Scene two body.");
+      expect(r.templateOf(ch1.children[1])).toContain("Scene two body.");
       expect(ch1.children[1].scripts).toEqual([]);
 
       // Chapter 2
@@ -188,7 +192,7 @@ describe("parseStorySource", () => {
       expect(ch2.id).toBe("ch2");
       expect(ch2.children).toHaveLength(1);
       expect(ch2.children[0].id).toBe("s3");
-      expect(ch2.children[0].template).toContain("Another scene.");
+      expect(r.templateOf(ch2.children[0])).toContain("Another scene.");
     });
 
     it("h3 without preceding h2 become children of root (not auto-grouped)", async () => {
@@ -207,9 +211,9 @@ describe("parseStorySource", () => {
       const story = r.root.children[0];
       expect(story.children).toHaveLength(2);
       expect(story.children[0].id).toBe("oa");
-      expect(story.children[0].template).toContain("Content A.");
+      expect(r.templateOf(story.children[0])).toContain("Content A.");
       expect(story.children[1].id).toBe("ob");
-      expect(story.children[1].template).toContain("Content B.");
+      expect(r.templateOf(story.children[1])).toContain("Content B.");
       expect(story.children[1].scripts).toHaveLength(1);
     });
 
@@ -229,7 +233,7 @@ describe("parseStorySource", () => {
       expect(s1.id).toBe("s1");
       expect(s1.children).toHaveLength(2);
       expect(s1.children[0].id).toBe("sub1");
-      expect(s1.children[0].template).toContain("Deep content.");
+      expect(r.templateOf(s1.children[0])).toContain("Deep content.");
       expect(s1.children[1].id).toBe("sub2");
     });
 
@@ -251,7 +255,7 @@ describe("parseStorySource", () => {
         expect(section.children[0].id).toBe(`l${i}`);
         section = section.children[0];
       }
-      expect(section.template).toContain("Deepest content.");
+      expect(r.templateOf(section)).toContain("Deepest content.");
     });
 
     it("heading at depth N pops back correctly (sibling after deeper nesting)", async () => {
@@ -336,13 +340,13 @@ describe("parseStorySource", () => {
     it("extracts root template from start to first h1", async () => {
       const src = ["Root preamble.", "Multi-line root text.", "", "# Story"].join("\n");
       const r = await parse(src);
-      expect(r.root.template).toContain("Root preamble.");
-      expect(r.root.template).toContain("Multi-line root text.");
+      expect(r.templateOf(r.root)).toContain("Root preamble.");
+      expect(r.templateOf(r.root)).toContain("Multi-line root text.");
     });
 
     it("section template includes its heading line", async () => {
       const r = await parse("# Story\n\n## Chapter 1");
-      expect(r.root.children[0].template).toContain("# Story");
+      expect(r.templateOf(r.root.children[0])).toContain("# Story");
     });
 
     it("section template ends before first child heading", async () => {
@@ -355,8 +359,8 @@ describe("parseStorySource", () => {
       ].join("\n");
       const r = await parse(src);
       const ch1 = r.root.children[0];
-      expect(ch1.template).toContain("Chapter preamble.");
-      expect(ch1.template).not.toContain("Scene body.");
+      expect(r.templateOf(ch1)).toContain("Chapter preamble.");
+      expect(r.templateOf(ch1)).not.toContain("Scene body.");
     });
 
     it("filters script and style blocks from templates", async () => {
@@ -374,11 +378,11 @@ describe("parseStorySource", () => {
       ].join("\n");
       const r = await parse(src);
       const story = r.root.children[0];
-      expect(story.template).toContain("Visible text.");
-      expect(story.template).toContain("Also visible.");
-      expect(story.template).toContain("More visible.");
-      expect(story.template).not.toContain("<script>");
-      expect(story.template).not.toContain("<style>");
+      expect(r.templateOf(story)).toContain("Visible text.");
+      expect(r.templateOf(story)).toContain("Also visible.");
+      expect(r.templateOf(story)).toContain("More visible.");
+      expect(r.templateOf(story)).not.toContain("<script>");
+      expect(r.templateOf(story)).not.toContain("<style>");
     });
 
     it("handles section heading without title text (only attrs id)", async () => {
@@ -388,7 +392,7 @@ describe("parseStorySource", () => {
       const scene = ch1.children[0];
       expect(scene.id).toBe("no-title");
       expect(scene.title).toBe("");
-      expect(scene.template).toContain("Body after no-title heading.");
+      expect(r.templateOf(scene)).toContain("Body after no-title heading.");
     });
   });
 
@@ -435,8 +439,8 @@ describe("parseStorySource", () => {
 
     it("removes empty script blocks from templates", async () => {
       const r = await parse("# Story\n<script></script>\n\n## Chapter 1");
-      expect(r.root.children[0].template).not.toContain("<script>");
-      expect(r.root.children[0].template).not.toContain("</script>");
+      expect(r.templateOf(r.root.children[0])).not.toContain("<script>");
+      expect(r.templateOf(r.root.children[0])).not.toContain("</script>");
     });
   });
 
@@ -471,8 +475,8 @@ describe("parseStorySource", () => {
 
     it("removes empty style blocks from templates", async () => {
       const r = await parse("# Story\n<style></style>\n\n## Chapter 1");
-      expect(r.root.children[0].template).not.toContain("<style>");
-      expect(r.root.children[0].template).not.toContain("</style>");
+      expect(r.templateOf(r.root.children[0])).not.toContain("<style>");
+      expect(r.templateOf(r.root.children[0])).not.toContain("</style>");
     });
 
     it("root section collects styles before first heading", async () => {
@@ -500,8 +504,8 @@ describe("parseStorySource", () => {
       ].join("\n");
       const r = await parse(src);
       const story = r.root.children[0];
-      expect(story.template).toContain("Visible prose.");
-      expect(story.template).not.toContain("body { color: red; }");
+      expect(r.templateOf(story)).toContain("Visible prose.");
+      expect(r.templateOf(story)).not.toContain("body { color: red; }");
     });
   });
 
@@ -596,7 +600,7 @@ describe("parseStorySource", () => {
       const ch1 = r.root.children[0].children[0];
       expect(ch1.title).toBe("Chapter 1");
       expect(ch1.children[0].id).toBe("s1");
-      expect(ch1.children[0].template).toContain("Body text.");
+      expect(r.templateOf(ch1.children[0])).toContain("Body text.");
     });
 
     it("handles story with only h3 scenes and no h2 (all children of h1)", async () => {
@@ -632,7 +636,7 @@ describe("parseStorySource", () => {
       ].join("\n");
       const r = await parse(src);
       const story = r.root.children[0];
-      expect(story.children[0].template).toContain("Just a chapter");
+      expect(r.templateOf(story.children[0])).toContain("Just a chapter");
       expect(story.children[0].children).toEqual([]);
       expect(story.children[1].children).toHaveLength(1);
     });
@@ -640,6 +644,29 @@ describe("parseStorySource", () => {
     it("root has auto-generated id", async () => {
       const r = await parse("# Story");
       expect(r.root.id).toMatch(/^id_\d+$/);
+    });
+  });
+
+  // -- precompilation --------------------------------------------------------
+  describe("precompiled templates", () => {
+    it("precompiles every section for markdown by default", async () => {
+      const r = await parse("# Story\n\nHello {{name}}.");
+      const story = r.root.children[0];
+      expect(story.precompiled.format).toBe("markdown");
+      expect(story.precompiled.source).toContain("Hello ");
+      // Markdown output keeps values verbatim — no escaping in the compiled source.
+      expect(story.precompiled.source).not.toContain("escapeExpression");
+    });
+
+    it("precompiles for the requested format", async () => {
+      const r = await parseStorySource("# Story\n\nHello {{name}}.", { base: "/test/story.md", format: "html" });
+      const story = r.root.children[0];
+      expect(story.precompiled.format).toBe("html");
+      expect(story.precompiled.source).toContain("escapeExpression");
+    });
+
+    it("throws on a template Handlebars cannot compile", async () => {
+      await expect(parse("# Story\n\n{{#if}}unclosed")).rejects.toThrow();
     });
   });
 });

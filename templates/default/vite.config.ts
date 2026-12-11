@@ -19,7 +19,7 @@ function placeholderStory(): Plugin {
     name: "placeholder-story",
     async transformIndexHtml() {
       const source = await fs.readFile(placeholderFile, "utf-8");
-      const parsedStory = await parseStorySource(source);
+      const parsedStory = await parseStorySource(source, { format: "html" });
       // 与 injectTemplateData 一致：转义 `<`，避免 JSON 提前结束 <script>
       const data = JSON.stringify({ parsedStory }).replace(/</g, "\\u003c");
       return [

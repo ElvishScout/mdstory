@@ -17,7 +17,7 @@ export async function buildCommand(storyPath: string, options: BuildCommandOptio
   // Parse the story to a serializable structure
   const resolvedPath = path.resolve(storyPath);
   const source = await fs.readFile(resolvedPath, "utf-8");
-  const parsedStory = await parseStorySource(source, { base: resolvedPath });
+  const parsedStory = await parseStorySource(source, { base: resolvedPath, format: "html" });
 
   // Build template options
   const templateOptions: TemplateOptions = {

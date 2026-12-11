@@ -1,6 +1,7 @@
 import { createRequire } from "module";
-import { fromPath } from "../../index.js";
-import type { Section } from "../../core/section.js";
+import { parseStorySource } from "../../core/parser.js";
+import type { ParsedSection } from "../../core/parser.js";
+import { loadSource, normalizePath } from "../../utils/index.js";
 
 const require = createRequire(import.meta.url);
 const { wordsCount } = require("words-count") as { wordsCount: (text: string) => number };
@@ -22,13 +23,13 @@ function countWords(text: string): number {
 
 /**
  * Compute cumulative word counts for every section in a single bottom-up pass.
- * Returns a map from Section → cumulative word count.
+ * Returns a map from ParsedSection → cumulative word count.
  */
-function computeWordCounts(root: Section): WeakMap<Section, number> {
-  const counts = new WeakMap<Section, number>();
+function computeWordCounts(root: ParsedSection, templates: WeakMap<ParsedSection, string>): WeakMap<ParsedSection, number> {
+  const counts = new WeakMap<ParsedSection, number>();
 
-  function walk(section: Section): number {
-    let count = countWords(section.template);
+  function walk(section: ParsedSection): number {
+    let count = countWords(templates.get(section) ?? "");
     for (const child of section.children) {
       count += walk(child);
     }
@@ -50,35 +51,44 @@ export async function overviewCommand(storyPath: string, options: OverviewComman
   const showIds = options.showIds ?? false;
   const maxDepth = options.depth;
 
-  const story = await fromPath(storyPath);
+  // Parsed sections only carry precompiled templates, so the raw bodies are
+  // collected through the parser's visitor to count words on.
+  const normalizedPath = await normalizePath(storyPath);
+  const source = await loadSource(normalizedPath);
+  const templates = new WeakMap<ParsedSection, string>();
+  const { metadata, root } = await parseStorySource(source, {
+    base: normalizedPath,
+    onTemplate: (template, section) => templates.set(section, template),
+  });
 
   // Compute all word counts once
-  const wordCounts = showWords ? computeWordCounts(story.root) : null;
+  const wordCounts = showWords ? computeWordCounts(root, templates) : null;
 
   // Print story title (with total word count if enabled)
+  const title = metadata.title ?? root.title;
   if (wordCounts) {
-    const total = wordCounts.get(story.root)!;
-    console.log(`${story.title || storyPath}  —  ${formatWordCount(total)} words`);
+    const total = wordCounts.get(root)!;
+    console.log(`${title || storyPath}  —  ${formatWordCount(total)} words`);
   } else {
-    console.log(story.title || storyPath);
+    console.log(title || storyPath);
   }
 
   // Print children recursively (skip root — it's an auto-generated container).
   // maxDepth === 0 means show nothing below the story title.
   if (maxDepth === undefined || maxDepth > 0) {
-    for (let i = 0; i < story.root.children.length; i++) {
-      const isLast = i === story.root.children.length - 1;
-      printTree(story.root.children[i], "", isLast, showIds, wordCounts, maxDepth, 1);
+    for (let i = 0; i < root.children.length; i++) {
+      const isLast = i === root.children.length - 1;
+      printTree(root.children[i], "", isLast, showIds, wordCounts, maxDepth, 1);
     }
   }
 }
 
 function printTree(
-  section: Section,
+  section: ParsedSection,
   prefix: string,
   isLast: boolean,
   showIds: boolean,
-  wordCounts: WeakMap<Section, number> | null,
+  wordCounts: WeakMap<ParsedSection, number> | null,
   maxDepth: number | undefined,
   depth: number,
 ): void {
@@ -111,7 +121,7 @@ function printTree(
  *
  * Word count is appended when `wordCount` is provided.
  */
-function formatLabel(section: Section, showIds: boolean, wordCount?: number): string {
+function formatLabel(section: ParsedSection, showIds: boolean, wordCount?: number): string {
   const { title, id } = section;
 
   let label: string;

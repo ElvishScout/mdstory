@@ -256,7 +256,14 @@ describe("injectTemplateData", () => {
 
   const story: ParsedStory = {
     metadata: { title: "Test" },
-    root: { id: "root", title: "", template: "Hello", stylesheets: [], scripts: [], children: [] },
+    root: {
+      id: "root",
+      title: "",
+      precompiled: { format: "markdown", source: "Hello" },
+      stylesheets: [],
+      scripts: [],
+      children: [],
+    },
   };
 
   /** Runs every injected `<script>` against one fake `window`, in document order. */
@@ -293,20 +300,20 @@ describe("injectTemplateData", () => {
   it("keeps replacement patterns in the story text literal", () => {
     const tricky: ParsedStory = {
       ...story,
-      root: { ...story.root, template: "cost $& and $` and $' and $1" },
+      root: { ...story.root, precompiled: { format: "markdown", source: "cost $& and $` and $' and $1" } },
     };
     const window = evaluate(injectTemplateData(template, { parsedStory: tricky }));
-    expect((window.MDSTORY as TemplateData).parsedStory.root.template).toBe("cost $& and $` and $' and $1");
+    expect((window.MDSTORY as TemplateData).parsedStory.root.precompiled.source).toBe("cost $& and $` and $' and $1");
   });
 
   it("escapes `<` so story text cannot close the script block", () => {
     const tricky: ParsedStory = {
       ...story,
-      root: { ...story.root, template: "</script><!-- <b>" },
+      root: { ...story.root, precompiled: { format: "markdown", source: "</script><!-- <b>" } },
     };
     const html = injectTemplateData(template, { parsedStory: tricky });
     expect(html).not.toContain("</script><!--");
-    expect((evaluate(html).MDSTORY as TemplateData).parsedStory.root.template).toBe("</script><!-- <b>");
+    expect((evaluate(html).MDSTORY as TemplateData).parsedStory.root.precompiled.source).toBe("</script><!-- <b>");
   });
 
   it("injects a script tag just before </head>", () => {
@@ -401,24 +408,26 @@ describe("injectTemplateData", () => {
   it("never adds a closing script tag from the payload", () => {
     const tricky: ParsedStory = {
       ...story,
-      root: { ...story.root, template: `</script></SCRIPT ></script\n><!-- <script>` },
+      root: { ...story.root, precompiled: { format: "markdown", source: `</script></SCRIPT ></script\n><!-- <script>` } },
     };
     const source = `<html><head></head><body><script>console.log("x")</script></body></html>`;
     const html = injectTemplateData(source, { parsedStory: tricky });
     const closings = (html.match(/<\/script/gi) ?? []).length;
     expect(closings).toBe((source.match(/<\/script/gi) ?? []).length + 1);
-    expect((evaluate(html).MDSTORY as TemplateData).parsedStory.root.template).toBe(tricky.root.template);
+    expect((evaluate(html).MDSTORY as TemplateData).parsedStory.root.precompiled.source).toBe(
+      tricky.root.precompiled.source,
+    );
   });
 
   it("escapes U+2028 and U+2029 so the payload stays on one line", () => {
     const tricky: ParsedStory = {
       ...story,
-      root: { ...story.root, template: "line\u2028separator\u2029paragraph" },
+      root: { ...story.root, precompiled: { format: "markdown", source: "line\u2028separator\u2029paragraph" } },
     };
     const html = injectTemplateData(template, { parsedStory: tricky });
     expect(html).not.toContain("\u2028");
     expect(html).not.toContain("\u2029");
-    expect((evaluate(html).MDSTORY as TemplateData).parsedStory.root.template).toBe(
+    expect((evaluate(html).MDSTORY as TemplateData).parsedStory.root.precompiled.source).toBe(
       "line\u2028separator\u2029paragraph",
     );
   });
@@ -427,7 +436,7 @@ describe("injectTemplateData", () => {
     const tricky: ParsedStory = {
       ...story,
       metadata: { title: "📖 故事" },
-      root: { ...story.root, template: "こんにちは — ¡hola!" },
+      root: { ...story.root, precompiled: { format: "markdown", source: "こんにちは — ¡hola!" } },
     };
     const window = evaluate(injectTemplateData(template, { parsedStory: tricky }));
     expect(window.MDSTORY).toEqual({ parsedStory: tricky });
@@ -439,12 +448,26 @@ describe("injectTemplateData", () => {
       root: {
         id: "root",
         title: "",
-        template: "",
+        precompiled: { format: "markdown", source: "" },
         stylesheets: [],
         scripts: [],
         children: [
-          { id: "a", title: "A", template: "a", stylesheets: ["b{}"], scripts: [], children: [] },
-          { id: "b", title: "B", template: "b", stylesheets: [], scripts: ["export default {};"], children: [] },
+          {
+            id: "a",
+            title: "A",
+            precompiled: { format: "markdown", source: "a" },
+            stylesheets: ["b{}"],
+            scripts: [],
+            children: [],
+          },
+          {
+            id: "b",
+            title: "B",
+            precompiled: { format: "markdown", source: "b" },
+            stylesheets: [],
+            scripts: ["export default {};"],
+            children: [],
+          },
         ],
       },
     };

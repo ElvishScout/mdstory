@@ -2,10 +2,12 @@ import yaml from "js-yaml";
 import MarkdownIt from "markdown-it";
 import pluginFrontMatter from "markdown-it-front-matter";
 import pluginAttrs from "markdown-it-attrs";
+import Handlebars from "handlebars";
 
 import { MetadataSchema, SectionModuleSchema } from "./schema.js";
 import type { Metadata } from "./schema.js";
 import { assertHelperNames } from "./adapter.js";
+import type { OutputFormat } from "./adapter.js";
 import { loadSource, mergeScripts, normalizePath, StableIdGenerator } from "../utils/index.js";
 
 interface Heading {
@@ -26,12 +28,44 @@ interface SourceBlock {
 
 /** Resolves an `!include()` target path into story source text. */
 export type IncludeResolver = (path: string) => string | Promise<string>;
+/**
+ * Receives the raw Markdown/Handlebars body of every section, right after the
+ * section is built. The body is not kept on the parsed section — this is the
+ * only way tooling can inspect the source text.
+ */
+export type TemplateVisitor = (template: string, section: ParsedSection) => void;
 /** Options controlling how a story source is parsed. */
 export interface ParseStoryOptions {
   /** Base path or URL that relative `!include()` targets are resolved against. */
   base: string;
   /** Loader used to fetch `!include()` targets and other referenced sources. */
   resolveInclude: IncludeResolver;
+  /** Output format every section template is precompiled for. Defaults to `"markdown"`. */
+  format: OutputFormat;
+  /** Called with every section's raw template body, right after the section is built. */
+  onTemplate?: TemplateVisitor;
+}
+
+/** A section template precompiled by Handlebars for one output format. */
+export interface PrecompiledTemplate {
+  /** Format the template was compiled for — escaping is baked into `source`. */
+  format: OutputFormat;
+  /** JavaScript source emitted by `Handlebars.precompile`, evaluated by `handlebars/runtime`. */
+  source: string;
+}
+
+/**
+ * Precompiles a section template for one output format.
+ *
+ * Escaping is decided at compile time: Markdown output keeps values verbatim,
+ * HTML output escapes them. A precompiled template can therefore only be
+ * rendered by an adapter of the same format.
+ */
+export function precompileTemplate(template: string, format: OutputFormat): PrecompiledTemplate {
+  const options = format === "markdown" ? { noEscape: true } : undefined;
+  // `precompile` returns the source of a JavaScript object literal; the typings say otherwise.
+  const source = Handlebars.precompile(template, options) as unknown as string;
+  return { format, source };
 }
 
 /** A parsed section node — recursive, mirrors the heading hierarchy. */
@@ -40,8 +74,8 @@ export interface ParsedSection {
   id: string;
   /** Heading title text (empty for the root section). */
   title: string;
-  /** Raw Markdown/Handlebars template body of the section. */
-  template: string;
+  /** Template body of the section, precompiled for {@link ParseStoryOptions.format}. */
+  precompiled: PrecompiledTemplate;
   /** Contents of `<style>` blocks scoped to this section. */
   stylesheets: string[];
   /** Contents of `<script>` blocks scoped to this section. */
@@ -85,11 +119,13 @@ async function expandIncludes(source: string, options: ParseStoryOptions, stack:
   return expanded.join("\n");
 }
 
-/** Fills in missing parse options with defaults (cwd base, file/URL loader). */
+/** Fills in missing parse options with defaults (cwd base, file/URL loader, markdown format). */
 async function resolveParseOptions(options?: Partial<ParseStoryOptions>): Promise<ParseStoryOptions> {
   return {
     base: options?.base ?? (await normalizePath("./")),
     resolveInclude: options?.resolveInclude ?? ((path) => loadSource(path)),
+    format: options?.format ?? "markdown",
+    onTemplate: options?.onTemplate,
   };
 }
 
@@ -266,14 +302,16 @@ export async function parseStorySource(source: string, options?: Partial<ParseSt
     // Build children recursively
     const children = await Promise.all(childNodes.map((child) => buildSection(child)));
 
-    return {
+    const section: ParsedSection = {
       id,
       title: heading.title,
-      template,
+      precompiled: precompileTemplate(template, parseOptions.format),
       stylesheets: sectionStyles,
       scripts: sectionScripts,
       children,
     };
+    parseOptions.onTemplate?.(template, section);
+    return section;
   }
 
   const root = await buildSection(rootNode);

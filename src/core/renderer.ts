@@ -1,10 +1,11 @@
-import Handlebars from "handlebars";
+import Handlebars from "handlebars/runtime.js";
 import type { HelperDeclareSpec, HelperOptions, TemplateDelegate as HandlebarsTemplateDelegate } from "handlebars";
 import MarkdownIt from "markdown-it";
 import pluginAttrs from "markdown-it-attrs";
 import pluginMark from "markdown-it-mark";
 
 import type { Scope } from "./definitions.js";
+import type { PrecompiledTemplate } from "./parser.js";
 import {
   assertHelperNames,
   htmlAdapter,
@@ -130,19 +131,48 @@ function customHelpers(
   return spec;
 }
 
-/** Cache compiled Handlebars templates to avoid re-parsing on every render. */
-const compiledCache = new Map<string, HandlebarsTemplateDelegate>();
+/** Render functions already evaluated from precompiled sources, keyed by the template they come from. */
+const delegateCache = new WeakMap<PrecompiledTemplate, HandlebarsTemplateDelegate>();
 
 /** Module-level MarkdownIt instance — stateless between .render() calls. */
 const mdHtml = new MarkdownIt({ html: true }).use(pluginAttrs).use(pluginMark);
 
 /**
- * Compiles a Handlebars template with the built-in control helpers and the
+ * Turns precompiled Handlebars source into a render function, once per template.
+ *
+ * `Handlebars.precompile` emits a JavaScript object literal, so evaluating it
+ * needs `new Function` — the runtime itself never compiles template strings.
+ */
+function resolveDelegate(precompiled: PrecompiledTemplate): HandlebarsTemplateDelegate {
+  let delegate = delegateCache.get(precompiled);
+  if (!delegate) {
+    const spec = new Function(`return (${precompiled.source});`)();
+    delegate = Handlebars.template(spec);
+    delegateCache.set(precompiled, delegate);
+  }
+  return delegate;
+}
+
+/**
+ * Renders a precompiled template with the built-in control helpers and the
  * host-supplied custom helpers, optionally renders through MarkdownIt, and
  * returns the rendered text with the collected fields and choices.
+ *
+ * @throws If the template was precompiled for another format than the adapter's.
  */
-export function renderTemplate(template: string, scope: Scope, options: RenderOptions = {}): RenderResult {
+export function renderTemplate(
+  precompiled: PrecompiledTemplate,
+  scope: Scope,
+  options: RenderOptions = {},
+): RenderResult {
   const adapter = resolveAdapter(options.adapter);
+  if (adapter.format !== precompiled.format) {
+    throw new Error(
+      `Template was precompiled for "${precompiled.format}" but the render adapter is "${adapter.format}" — ` +
+        `parse the story with { format: "${adapter.format}" }.`,
+    );
+  }
+
   const inputs: InputField[] = [];
   const navs: NavChoice[] = [];
 
@@ -157,16 +187,7 @@ export function renderTemplate(template: string, scope: Scope, options: RenderOp
     ...customHelpers(options.helpers, context, inputs, navs),
   };
 
-  // Compile lazily, cache on first use.  The cache key includes the format
-  // because markdown disables HTML escaping while html relies on it.
-  const cacheKey = `${adapter.format}:${template}`;
-  let compiled = compiledCache.get(cacheKey);
-  if (!compiled) {
-    compiled = Handlebars.compile(template, adapter.format === "markdown" ? { noEscape: true } : undefined);
-    compiledCache.set(cacheKey, compiled);
-  }
-
-  let text = compiled(scope, { helpers });
+  let text = resolveDelegate(precompiled)(scope, { helpers });
   if (adapter.format === "html") {
     text = mdHtml.render(text);
   }

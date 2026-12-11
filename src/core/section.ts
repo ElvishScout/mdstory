@@ -2,7 +2,7 @@ import type { Env, MaybePromise, Scope } from "./definitions.js";
 import type { HelperMap } from "./adapter.js";
 import { renderTemplate } from "./renderer.js";
 import type { RenderOptions, RenderResult } from "./renderer.js";
-import type { ParsedSection } from "./parser.js";
+import type { ParsedSection, PrecompiledTemplate } from "./parser.js";
 import { mergeScripts } from "../utils/index.js";
 
 export type { ParsedSection } from "./parser.js";
@@ -78,8 +78,8 @@ export interface SectionInit {
   id: string;
   /** Heading title text. */
   title?: string;
-  /** Raw Markdown/Handlebars template body of the section. */
-  template?: string;
+  /** Template precompiled for the output format the section will be rendered with. */
+  precompiled: PrecompiledTemplate;
   /** Stylesheets scoped to this section. */
   stylesheets?: string[];
   /** Module exported by this section's `<script>` blocks. */
@@ -94,8 +94,8 @@ export class Section {
   id: string;
   /** Heading title text (empty for the root section). */
   title: string;
-  /** Raw Markdown/Handlebars template body of the section. */
-  template: string;
+  /** Template precompiled for the output format the section will be rendered with. */
+  precompiled: PrecompiledTemplate;
   /** Stylesheets scoped to this section. */
   stylesheets: string[];
   /** Module exported by this section's `<script>` blocks. */
@@ -105,10 +105,10 @@ export class Section {
   /** Parent section, or `null` for the root. */
   parent: Section | null;
 
-  constructor({ id, title, template, stylesheets, module, children }: SectionInit, parent?: Section | null) {
+  constructor({ id, title, precompiled, stylesheets, module, children }: SectionInit, parent?: Section | null) {
     this.id = id;
     this.title = title ?? "";
-    this.template = template ?? "";
+    this.precompiled = precompiled;
     this.stylesheets = stylesheets ?? [];
     this.module = module ?? {};
     this.children = children;
@@ -130,7 +130,7 @@ export class Section {
     return new Section({
       id: parsed.id,
       title: parsed.title,
-      template: parsed.template,
+      precompiled: parsed.precompiled,
       stylesheets: parsed.stylesheets,
       module: sectionModule,
       children,
@@ -156,7 +156,7 @@ export class Section {
 
   /** Renders the section template with the given scope and render options. */
   render(scope: Scope, options: RenderOptions = {}): RenderResult {
-    return renderTemplate(this.template, scope, {
+    return renderTemplate(this.precompiled, scope, {
       ...options,
       helpers: { ...options.helpers, ...this.visibleHelpers() },
     });
