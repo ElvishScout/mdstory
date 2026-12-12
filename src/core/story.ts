@@ -151,14 +151,16 @@ export interface InjectedStory<T extends TemplateOptions = TemplateOptions> {
  * @throws If no story has been injected (e.g. outside a built template).
  */
 export async function useInjected<T extends TemplateOptions = TemplateOptions>(): Promise<InjectedStory<T>> {
-  const data = (globalThis as { MDSTORY?: TemplateData }).MDSTORY;
+  // Read through a cast so this module type-checks in Node-only projects without the DOM lib.
+  const globals = globalThis as { MDSTORY?: TemplateData; location?: { search?: string } };
+  const data = globals.MDSTORY;
   if (!data?.compiledStory) {
     throw new Error("No story has been injected (window.MDSTORY.compiledStory is missing).");
   }
 
   const story = await fromCompiled(data.compiledStory);
   const options = parseKeyValuePairs(
-    new URLSearchParams(globalThis.location?.search ?? "").entries(),
+    new URLSearchParams(globals.location?.search ?? "").entries(),
     structuredClone(data.options ?? {}),
   );
 

@@ -2,8 +2,18 @@ function dynamicImport(specifier: string) {
   return import(/* @vite-ignore */ specifier) as Promise<any>;
 }
 
+/**
+ * The browser `location`, or `undefined` outside a browser. Read through a cast
+ * so this module type-checks in Node-only projects without the DOM lib.
+ */
+function browserLocation() {
+  const { window } = globalThis as { window?: { location?: { href?: unknown } } };
+  const location = window?.location;
+  return typeof location?.href === "string" ? (location as { href: string }) : undefined;
+}
+
 function isBrowser() {
-  return typeof window !== "undefined" && typeof window.location?.href === "string";
+  return browserLocation() !== undefined;
 }
 
 async function nodePath() {
@@ -25,8 +35,9 @@ export async function normalizePath(path: string, base?: string) {
   if (base && isUrl(base)) {
     return new URL(path, base).toString();
   }
-  if (isBrowser()) {
-    return new URL(path, base ?? globalThis.location.href).toString();
+  const location = browserLocation();
+  if (location) {
+    return new URL(path, base ?? location.href).toString();
   }
   const pathModule = (await nodePath())!;
   if (base) {
