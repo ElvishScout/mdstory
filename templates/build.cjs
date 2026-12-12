@@ -1,16 +1,19 @@
+//@ts-check
+
 /**
  * @file Builds all HTML templates in parallel.
  *
- * Scans the `templates/` directory for subdirectories and runs `npm run build`
- * in each one concurrently. Output from each build is prefixed with the
- * template name so it stays readable. Exits with code 1 if any build fails.
+ * Scans the `templates/` directory for subdirectories that define a `build`
+ * script and runs `npm run build` in each one concurrently. Output from each
+ * build is prefixed with the template name so it stays readable. Exits with
+ * code 1 if any build fails.
  *
  * @example
  *   node templates/build.cjs
  */
 
 const { spawn } = require("child_process");
-const { readdir } = require("fs/promises");
+const { readdir, readFile } = require("fs/promises");
 const path = require("path");
 const { createInterface } = require("readline");
 
@@ -18,10 +21,10 @@ const TEMPLATES_DIR = __dirname;
 
 /**
  * @typedef {Object} BuildResult
- * @property {string}  dir    - Template directory name.
- * @property {boolean} ok     - Whether the build succeeded (exit code 0).
- * @property {number?} code   - Exit code from npm (only when `ok` is false).
- * @property {string?} stderr - Accumulated stderr output (only when `ok` is false).
+ * @property {string}        dir      - Template directory name.
+ * @property {boolean}       ok       - Whether the build succeeded (exit code 0).
+ * @property {number | null} [code]   - Exit code from npm (only when `ok` is false).
+ * @property {string}        [stderr] - Accumulated stderr output (only when `ok` is false).
  */
 
 /**
@@ -65,6 +68,22 @@ function buildTemplate(dir) {
 }
 
 /**
+ * Checks whether a template directory is a package with a `build` script.
+ *
+ * @param {string} dir - The name of a subdirectory inside `templates/`.
+ * @returns {Promise<boolean>} `true` when `<dir>/package.json` exists and defines `scripts.build`.
+ */
+async function hasBuildScript(dir) {
+  try {
+    /** @type {{ scripts?: Record<string, string> }} */
+    const packageJson = JSON.parse(await readFile(path.join(TEMPLATES_DIR, dir, "package.json"), "utf-8"));
+    return Boolean(packageJson?.scripts?.build);
+  } catch {
+    return false;
+  }
+}
+
+/**
  * Entry point. Discovers template subdirectories, builds them in parallel,
  * then prints a summary. Exits with code 1 when any template fails.
  *
@@ -72,7 +91,12 @@ function buildTemplate(dir) {
  */
 async function main() {
   const entries = await readdir(TEMPLATES_DIR, { withFileTypes: true });
-  const dirs = entries.filter((e) => e.isDirectory()).map((e) => e.name);
+
+  const dirs = (
+    await Promise.all(
+      entries.map(async (entry) => (entry.isDirectory() && (await hasBuildScript(entry.name)) ? entry.name : null)),
+    )
+  ).filter((dir) => dir !== null);
 
   if (!dirs.length) {
     console.log("No template directories found.");
