@@ -1,1 +1,133 @@
 @import "tailwindcss";
+
+@layer custom {
+  :root {
+    @apply text-[14px] sm:text-[16px];
+  }
+
+  * {
+    @apply outline-none;
+  }
+
+  :root {
+    @apply font-serif bg-white text-zinc-900 selection:bg-indigo-500/20;
+  }
+
+  /* The player is full screen and never scrolls: long sections scroll inside the text box. */
+  html,
+  body {
+    @apply h-full overflow-hidden;
+  }
+
+  .scene form {
+    @apply text-lg leading-relaxed;
+  }
+
+  /* Pages of one section are stacked in the form and shown one at a time. */
+  .page {
+    @apply space-y-2;
+  }
+
+  .scene h1 {
+    @apply my-4 text-3xl text-center;
+  }
+
+  .scene h2 {
+    @apply my-3 text-2xl;
+  }
+
+  .scene h3 {
+    @apply my-2 text-xl;
+  }
+
+  .scene ol {
+    @apply pl-5 list-decimal;
+  }
+
+  .scene ul {
+    @apply pl-5 list-disc;
+  }
+
+  .scene pre {
+    @apply w-fit max-w-full px-4 py-2.5 border border-zinc-200 bg-zinc-100 rounded-md font-mono overflow-auto;
+  }
+
+  .scene code {
+    @apply bg-zinc-100 px-1.5 py-0.5 rounded font-mono;
+  }
+
+  .scene pre code {
+    @apply bg-inherit p-0 py-0 rounded-none;
+  }
+
+  .scene blockquote {
+    @apply w-fit px-4 py-2.5 bg-zinc-100 border-l-4 border-indigo-500 rounded-md;
+  }
+
+  .scene a {
+    @apply text-indigo-600 underline;
+  }
+
+  .scene button {
+    @apply mx-0.5 text-indigo-600 underline cursor-pointer;
+  }
+  .scene button:hover:not(:disabled) {
+    @apply text-indigo-500;
+  }
+  .scene button:active:not(:disabled) {
+    @apply text-indigo-400;
+  }
+  .scene button:disabled {
+    @apply text-indigo-600 cursor-default;
+  }
+
+  .scene object {
+    max-width: 100%;
+  }
+
+  .scene figure {
+    width: fit-content;
+    max-width: 100%;
+  }
+
+  .scene figure figcaption {
+    text-align: center;
+  }
+}
+
+@keyframes scene-fade-in {
+  from {
+    opacity: 0;
+    transform: translateY(0.5rem);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+
+@keyframes hint-blink {
+  0%,
+  100% {
+    opacity: 1;
+  }
+  50% {
+    opacity: 0.25;
+  }
+}
+
+/* A page fades in whenever it is shown: on a new section and on every page turn. */
+.page {
+  animation: scene-fade-in 200ms ease-out;
+}
+
+.continue-hint {
+  animation: hint-blink 1.2s ease-in-out infinite;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .page,
+  .continue-hint {
+    animation: none;
+  }
+}
