@@ -1,3 +1,4 @@
+/// <reference path="../modules.d.ts" />
 import MarkdownIt from "markdown-it";
 import pluginAttrs from "markdown-it-attrs";
 import pluginMark from "markdown-it-mark";
