@@ -61,6 +61,44 @@ npx mdstory build story.md -t visual-novel
 | `width` / `height` | 尺寸                                                |
 | `label`            | 若提供，则包装在 `<figure>` 中并显示 `<figcaption>` |
 
+### {{background}}
+
+切换页面背景：本模板独有，默认模板与 CLI 都不提供。传入一个 Asset 即切换背景，传入 `null` 清空背景；helper 本身不渲染任何内容。
+
+```markdown
+{{background cave}}
+
+{{background cave transition="fade"}}
+
+{{background cave transition="fade" duration=1200}}
+
+{{background null}}
+```
+
+| 参数           | 说明                                                     |
+| -------------- | -------------------------------------------------------- |
+| 第一个位置参数 | scope 中的 Asset 对象，或 `null`                         |
+| `transition`   | 切换动画：`"fade"` 渐变；`"none"` 或不传则立即切换       |
+| `duration`     | 渐变时长，单位毫秒；只能与 `transition="fade"` 一起用    |
+
+- 背景铺满整个画面，位于文字框之下。
+- 背景一直保持，直到再次调用 `{{background}}`；重新开始播放时清空。
+- 除 Asset 与 `null` 之外的任何值（包括不传参数）都会抛错；`transition` 目前只接受 `"fade"` 与 `"none"`。
+- `duration` 必须是正数（毫秒），且必须搭配 `transition="fade"`，否则抛错；不传时默认 600 毫秒。
+- 渐变的做法：把新背景垫在旧背景下面，再让上面的旧背景逐渐变透明；新背景加载完成之前，旧背景保持不透明，不会闪出空白。
+
+切换能力通过 `env.background(asset | null, transition?, duration?)` 提供，所以也可以在 hook 或故事自定义 helper 里直接调用：
+
+```js
+export default {
+  onEnter(_param, env) {
+    env.background(this.bg, "fade", 1200);
+  },
+};
+```
+
+`env.background` 只存在于本模板的播放器中；其它宿主传入的 `env` 里没有它。
+
 ## 故事与选项
 
 模板通过 `useInjected()` 拿到要播放的故事：
@@ -81,7 +119,7 @@ npm install
 npm run dev
 ```
 
-`vite.config.ts` 会解析 `placeholder.md` 作为 dev 下的故事来源，模板代码与构建产物完全一致。
+`vite.config.ts` 会解析 `placeholder.md` 作为 dev 下的故事来源，模板代码与构建产物完全一致。占位故事演示了分页、输入与 `{{background}}`（三张背景是写在 frontmatter `assets` 里的内联 SVG）。
 
 修改 `placeholder.md` 或 `src/` 下的源码，Vite 会热更新。
 
@@ -107,6 +145,7 @@ templates/visual-novel/
 │   │   └── FcInput.svelte      # <fc-input> 自定义元素
 │   ├── lib/
 │   │   ├── helpers.ts      # 本模板额外的 Handlebars helper
+│   │   ├── env.ts          # 本模板通过 env 暴露给故事的服务
 │   │   └── utils.ts        # HTML 处理工具
 │   ├── assets/icons/       # 组件用到的图标
 │   └── app.css             # Tailwind CSS 与文字框样式

@@ -1,8 +1,13 @@
-import type { Asset, HelperFn } from "../../../../src";
+import type { Asset, HelperMap } from "../../../../src";
 import { createElementHtml, type HtmlAttrs } from "../../../../src/utils";
+import type { BackgroundTransition, VisualNovelEnv } from "./env";
+
+function isAsset(value: unknown): value is Asset {
+  return typeof value === "object" && value !== null && typeof (value as Asset).url === "string";
+}
 
 /** Extra helpers available to stories in the visual novel page. */
-export const customHelpers: Record<string, HelperFn> = {
+export const customHelpers: HelperMap<VisualNovelEnv> = {
   embed({ args, options, escape }) {
     let asset = args[0] as Asset | string | undefined;
     if (typeof asset === "string") {
@@ -22,5 +27,30 @@ export const customHelpers: Record<string, HelperFn> = {
       };
     }
     return { text: html, raw: true };
+  },
+  /**
+   * Switches the page background to an asset; `null` clears it. Renders nothing.
+   * `transition="fade"` crossfades from the background on screen; `"none"`, like
+   * leaving it out, switches instantly. `duration` is the length of the fade in
+   * milliseconds.
+   */
+  background({ args, options }, env) {
+    const asset = args[0];
+    if (asset !== null && !isAsset(asset)) {
+      throw new Error("{{background}} expects an asset or null");
+    }
+    const transition = options.transition as BackgroundTransition | undefined;
+    if (transition !== undefined && transition !== "none" && transition !== "fade") {
+      throw new Error('{{background}} transition must be "none" or "fade"');
+    }
+    const duration = options.duration as number | undefined;
+    if (duration !== undefined && (typeof duration !== "number" || !Number.isFinite(duration) || duration <= 0)) {
+      throw new Error("{{background}} duration must be a positive number of milliseconds");
+    }
+    if (duration !== undefined && transition !== "fade") {
+      throw new Error('{{background}} duration needs transition="fade"');
+    }
+    env.background(asset, transition, duration);
+    return "";
   },
 };

@@ -1,8 +1,9 @@
 <script lang="ts">
-  import type { Section, Story, StoryDecision, StoryStep } from "../../../../src";
+  import type { Asset, Section, Story, StoryDecision, StoryStep } from "../../../../src";
   import "./FcInput.svelte";
   import { processHtml, splitPages, type Page } from "../lib/utils";
   import { customHelpers } from "../lib/helpers";
+  import type { BackgroundTransition, VisualNovelEnv } from "../lib/env";
 
   function collectStyles(section: Section): string {
     return section.stylesheets.join("") + section.children.map(collectStyles).join("");
@@ -22,6 +23,25 @@
   let pageIndex = $state(0);
   /** True while the current section is waiting for the player. */
   let awaiting = $state(false);
+
+  /** Length of a background crossfade the story did not give a duration for, in milliseconds. */
+  const BACKGROUND_FADE_MS = 600;
+
+  /** One background layer. The newest one sits at the bottom; the ones above it fade out. */
+  interface BackgroundLayer {
+    id: number;
+    asset: Asset;
+    /** Fading out to transparent; dropped once the animation has ended. */
+    fading: boolean;
+    /** The newest layer, until its image has loaded: the layers above wait for it. */
+    pending: boolean;
+    /** Length of this layer's fade-out in milliseconds. */
+    duration: number;
+  }
+
+  /** Background layers, bottom first — the last one the story asked for is the one that stays. */
+  let layers: BackgroundLayer[] = $state([]);
+  let nextLayerId = 0;
 
   let boxRef: HTMLDivElement | null = $state(null);
   let formRef: HTMLFormElement | null = $state(null);
@@ -53,6 +73,44 @@
     await teardown();
   }
 
+  /**
+   * Shows `asset` as the background, replacing what is on screen.
+   *
+   * Without a transition, or with `"none"`, the switch is instant. A crossfade
+   * puts the new background underneath and fades everything above it out over
+   * `duration` milliseconds, so the old background stays fully visible until
+   * the new one has loaded.
+   */
+  function setBackground(asset: Asset | null, transition?: BackgroundTransition, duration = BACKGROUND_FADE_MS) {
+    if (transition === undefined || transition === "none") {
+      layers = asset ? [{ id: nextLayerId++, asset, fading: false, pending: false, duration }] : [];
+      return;
+    }
+
+    if (!asset) {
+      // Nothing to wait for: what is on screen fades out to nothing.
+      layers = layers.map((layer) => ({ ...layer, fading: true, duration }));
+      return;
+    }
+
+    layers = [{ id: nextLayerId++, asset, fading: false, pending: true, duration }, ...layers];
+  }
+
+  /** The bottom layer has loaded (or failed to): every layer above it fades out. */
+  function settleLayer(id: number) {
+    const below = layers[0];
+    if (below?.id !== id) {
+      return; // A newer background arrived in the meantime; that one decides.
+    }
+    layers = layers.map((layer, index) =>
+      index === 0 ? { ...layer, pending: false } : { ...layer, fading: true, duration: below.duration },
+    );
+  }
+
+  function dropLayer(id: number) {
+    layers = layers.filter((layer) => layer.id !== id);
+  }
+
   async function start() {
     const token = ++epoch;
     await teardown();
@@ -64,7 +122,9 @@
     step = null;
     pages = [];
     pageIndex = 0;
-    const gen = story.session().play({ adapter: "html", helpers: customHelpers });
+    layers = [];
+    const env: VisualNovelEnv = { background: setBackground };
+    const gen = story.session().play({ adapter: "html", helpers: customHelpers, env });
     current = { gen, token };
     await advance(token);
   }
@@ -194,6 +254,19 @@
 <!-- svelte-ignore a11y_no_static_element_interactions -->
 <!-- svelte-ignore a11y_click_events_have_key_events -->
 <div class="fixed inset-0 overflow-hidden {clickable ? 'cursor-pointer' : ''}" onclick={handlePlayerClick}>
+  {#each layers as layer (layer.id)}
+    <img
+      class="background absolute inset-0 h-full w-full object-cover {layer.fading ? 'fade-out' : ''}"
+      style="animation-duration: {layer.duration}ms"
+      src={layer.asset.url}
+      alt=""
+      aria-hidden="true"
+      draggable="false"
+      onload={() => settleLayer(layer.id)}
+      onerror={() => settleLayer(layer.id)}
+      onanimationend={() => dropLayer(layer.id)}
+    />
+  {/each}
   <!-- The lower half of the page holds the text: the box rests on a fixed bottom
        edge in the middle-lower part of the page and grows upwards, so its bottom
        never moves with the height of the text. -->

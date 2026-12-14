@@ -116,6 +116,29 @@
   }
 }
 
+/* The background is decoration: it never takes pointer events, so it cannot be
+   dragged and clicks on it reach the player underneath. */
+.background {
+  pointer-events: none;
+  user-select: none;
+  -webkit-user-drag: none;
+}
+
+/* Background crossfade: the layer on top fades out over the one underneath.
+   The length comes from the inline `animation-duration` the player sets. */
+.background.fade-out {
+  animation: background-fade-out linear forwards;
+}
+
+@keyframes background-fade-out {
+  from {
+    opacity: 1;
+  }
+  to {
+    opacity: 0;
+  }
+}
+
 /* A page fades in whenever it is shown: on a new section and on every page turn. */
 .page {
   animation: scene-fade-in 200ms ease-out;
