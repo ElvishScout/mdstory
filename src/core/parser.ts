@@ -16,6 +16,8 @@ interface Heading {
   lineno: number;
   /** First line of the section body: the heading line itself, or the line after it when the title is empty. */
   bodyStart: number;
+  /** Whether this is a top-level separator rather than a heading; its depth is decided when the tree is built. */
+  chunk: boolean;
 }
 /** A raw `<script>` or `<style>` block with the line range it occupies. */
 interface SourceBlock {
@@ -196,6 +198,9 @@ function validatePaths(section: ParsedSection, parentPath: string, seen: Set<str
  * - h3 → depth 3 (child of h2)
  * - ... and so on (h4/h5/h6 supported)
  *
+ * A top-level thematic break (`---`, `***`, `___`) opens an untitled child
+ * section of the section it appears in; that section is always a leaf.
+ *
  * Content before the first h1 belongs to the root section.
  *
  * Section bodies come back exactly as written; `compileStory` turns them into
@@ -255,7 +260,11 @@ export async function parseStorySource(source: string, options?: Partial<ParseSt
       }
 
       const lineno = token.map[0];
-      headings.push({ depth, id, title, lineno, bodyStart: title ? lineno : lineno + 1 });
+      headings.push({ depth, id, title, lineno, bodyStart: title ? lineno : lineno + 1, chunk: false });
+    } else if (token.type === "hr" && token.level === 0 && token.map) {
+      // A top-level separator opens an untitled section; its depth comes from the section it appears in.
+      const lineno = token.map[0];
+      headings.push({ depth: 0, id: nextPlaceholderId(), title: "", lineno, bodyStart: lineno + 1, chunk: true });
     } else if (token.type === "html_block" && token.map) {
       const matchScript = /^[\s]*<script>(.*)<\/script>[\s]*$/s.exec(token.content);
       if (matchScript) {
@@ -301,12 +310,26 @@ export async function parseStorySource(source: string, options?: Partial<ParseSt
   type SectionNode = { heading: Heading; children: SectionNode[] };
 
   const rootNode: SectionNode = {
-    heading: { depth: 0, id: rootPlaceholderId, title: "", lineno: 0, bodyStart: 0 },
+    heading: { depth: 0, id: rootPlaceholderId, title: "", lineno: 0, bodyStart: 0, chunk: false },
     children: [],
   };
   const stack: SectionNode[] = [rootNode];
 
   for (const heading of filteredHeadings) {
+    // A section opened by a separator is a leaf: whatever follows it closes it first.
+    while (stack.length > 1 && stack[stack.length - 1].heading.chunk) {
+      stack.pop();
+    }
+
+    if (heading.chunk) {
+      // One level below the section it appears in, so it never closes that section.
+      const parent = stack[stack.length - 1];
+      const node: SectionNode = { heading: { ...heading, depth: parent.heading.depth + 1 }, children: [] };
+      parent.children.push(node);
+      stack.push(node);
+      continue;
+    }
+
     // Pop until the stack top is shallower than this heading (root always stays).
     while (stack.length > 1 && stack[stack.length - 1].heading.depth >= heading.depth) {
       stack.pop();
@@ -337,10 +360,13 @@ export async function parseStorySource(source: string, options?: Partial<ParseSt
     const id = isPlaceholder(heading.id) ? idGenerator.next() : heading.id;
 
     // A section ends where its first child begins; a childless section ends at
-    // the next heading that is not nested inside it.
+    // the next heading that is not nested inside it, or — for a section opened
+    // by a separator, which is always a leaf — at whatever comes next.
     const endLine = childNodes.length
       ? childNodes[0].heading.lineno
-      : (filteredHeadings.find((h) => h.lineno > heading.lineno && h.depth <= heading.depth)?.lineno ?? lines.length);
+      : (filteredHeadings.find(
+          (h) => h.lineno > heading.lineno && (heading.chunk || (!h.chunk && h.depth <= heading.depth)),
+        )?.lineno ?? lines.length);
 
     const template = lines
       .slice(heading.bodyStart, endLine)

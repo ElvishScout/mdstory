@@ -60,6 +60,8 @@ A heading may carry an explicit id: `## Forest {#forest}`. Without one, the head
 - Two siblings with the same id fail the parse. The same id under different parents is allowed.
 - Give every Section that is a navigation target an explicit id, so that renaming the heading does not break navigation.
 
+A top-level thematic break (`---`, `***`, `___`) opens a Section too. It has no title, receives a generated id, and is always a leaf: the next heading or separator closes it. It sits one level below the Section it appears in, so it never closes that Section. A separator inside a blockquote or a list, and a raw `<hr/>`, are ordinary content.
+
 ### 2.3 Script and style blocks
 
 `<script>` and `<style>` are standalone blocks with no attributes. Both belong to the Section whose template range contains them.

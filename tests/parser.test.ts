@@ -372,6 +372,66 @@ describe("parseStorySource", () => {
     });
   });
 
+  // -- separators ------------------------------------------------------------
+  describe("separators", () => {
+    it("opens an untitled child section at a top-level separator", async () => {
+      const src = ["# A {#a}", "", "one", "", "---", "", "two"].join("\n");
+      const r = await parse(src);
+      const a = r.root.children[0];
+      expect(a.template.trim()).toBe("# A {#a}\n\none");
+      expect(a.children).toHaveLength(1);
+      expect(a.children[0].title).toBe("");
+      expect(a.children[0].id).toMatch(/^id_\d+$/);
+      expect(a.children[0].template).toBe("two");
+    });
+
+    it("keeps the section a separator opens a leaf", async () => {
+      const src = ["# A {#a}", "", "---", "", "two", "", "### B {#b}", "", "three"].join("\n");
+      const r = await parse(src);
+      const a = r.root.children[0];
+      expect(a.children.map((child) => child.id)).toEqual([expect.stringMatching(/^id_\d+$/), "b"]);
+      expect(a.children[0].children).toEqual([]);
+      expect(a.children[1].template).toBe("### B {#b}\n\nthree");
+    });
+
+    it("gives every separator its own section, empty ones included", async () => {
+      const src = ["# A {#a}", "", "---", "", "---", "", "two", "", "---"].join("\n");
+      const r = await parse(src);
+      const a = r.root.children[0];
+      expect(a.template.trim()).toBe("# A {#a}");
+      expect(a.children.map((child) => child.template.trim())).toEqual(["", "two", ""]);
+    });
+
+    it("ignores separators inside containers and a raw <hr/>", async () => {
+      const src = ["# A {#a}", "", "> ---", "", "- item", "", "  ---", "", "<hr/>"].join("\n");
+      const r = await parse(src);
+      const a = r.root.children[0];
+      expect(a.children).toEqual([]);
+      expect(a.template).toContain("> ---");
+      expect(a.template).toContain("- item");
+      expect(a.template).toContain("<hr/>");
+    });
+
+    it("reads a separator directly under a paragraph as a setext heading", async () => {
+      const src = ["# A {#a}", "", "two", "---", "", "three"].join("\n");
+      const r = await parse(src);
+      const a = r.root.children[0];
+      expect(a.children.map((child) => child.title)).toEqual(["two"]);
+      expect(a.children[0].template).toBe("two\n---\n\nthree");
+    });
+
+    it("scopes scripts and styles to the section after the separator", async () => {
+      const src = ["# A {#a}", "", SCRIPT_DEFAULT, "", "---", "", "<style>", ".x {}", "</style>", "", "two"].join(
+        "\n",
+      );
+      const r = await parse(src);
+      const [chunk] = r.root.children[0].children;
+      expect(r.root.children[0].scripts).toHaveLength(1);
+      expect(chunk.scripts).toEqual([]);
+      expect(chunk.stylesheets).toEqual([".x {}"]);
+    });
+  });
+
   // -- templates -------------------------------------------------------------
   describe("templates", () => {
     it("extracts root template from start to first h1", async () => {
@@ -648,7 +708,10 @@ describe("parseStorySource", () => {
       });
 
       expect(r.metadata).toEqual({});
-      expect(r.root.children[0].template).toContain("---\n\nFirst page.");
+      const story = r.root.children[0];
+      expect(story.template).toBe("# Story");
+      // The separator opens a section of its own, so it is not front matter and not part of the story's body.
+      expect(story.children.map((child) => child.template.trim())).toEqual(["First page.", "## Part {#part}"]);
     });
 
     it("names the file when a leading block is not front matter", async () => {

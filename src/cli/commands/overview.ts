@@ -46,6 +46,29 @@ function formatWordCount(count: number): string {
   return count.toLocaleString();
 }
 
+/** A titled section with the titled sections below it. */
+interface DisplayNode {
+  section: ParsedSection;
+  children: DisplayNode[];
+}
+
+/**
+ * The sections the tree view shows: titled ones only. An untitled section —
+ * one opened by a separator, or a heading written for navigation alone — is
+ * folded into the nearest titled ancestor, so its sections move up one level.
+ */
+function displayTree(section: ParsedSection): DisplayNode[] {
+  const nodes: DisplayNode[] = [];
+  for (const child of section.children) {
+    if (child.title) {
+      nodes.push({ section: child, children: displayTree(child) });
+    } else {
+      nodes.push(...displayTree(child));
+    }
+  }
+  return nodes;
+}
+
 export async function overviewCommand(storyPath: string, options: OverviewCommandOptions = {}): Promise<void> {
   const showWords = options.showWords ?? false;
   const showIds = options.showIds ?? false;
@@ -72,15 +95,16 @@ export async function overviewCommand(storyPath: string, options: OverviewComman
   // Print children recursively (skip root — it's an auto-generated container).
   // maxDepth === 0 means show nothing below the story title.
   if (maxDepth === undefined || maxDepth > 0) {
-    for (let i = 0; i < root.children.length; i++) {
-      const isLast = i === root.children.length - 1;
-      printTree(root.children[i], "", isLast, showIds, wordCounts, maxDepth, 1);
+    const nodes = displayTree(root);
+    for (let i = 0; i < nodes.length; i++) {
+      const isLast = i === nodes.length - 1;
+      printTree(nodes[i], "", isLast, showIds, wordCounts, maxDepth, 1);
     }
   }
 }
 
 function printTree(
-  section: ParsedSection,
+  node: DisplayNode,
   prefix: string,
   isLast: boolean,
   showIds: boolean,
@@ -89,8 +113,8 @@ function printTree(
   depth: number,
 ): void {
   const connector = isLast ? "└── " : "├── ";
-  const wordCount = wordCounts?.get(section);
-  console.log(prefix + connector + formatLabel(section, showIds, wordCount));
+  const wordCount = wordCounts?.get(node.section);
+  console.log(prefix + connector + formatLabel(node.section, showIds, wordCount));
 
   // Stop recursing if we've reached the depth limit
   if (maxDepth !== undefined && depth >= maxDepth) {
@@ -98,9 +122,9 @@ function printTree(
   }
 
   const childPrefix = prefix + (isLast ? "    " : "│   ");
-  for (let i = 0; i < section.children.length; i++) {
-    const childIsLast = i === section.children.length - 1;
-    printTree(section.children[i], childPrefix, childIsLast, showIds, wordCounts, maxDepth, depth + 1);
+  for (let i = 0; i < node.children.length; i++) {
+    const childIsLast = i === node.children.length - 1;
+    printTree(node.children[i], childPrefix, childIsLast, showIds, wordCounts, maxDepth, depth + 1);
   }
 }
 
@@ -110,27 +134,19 @@ function printTree(
  * With `showIds: true`:
  *   - Explicit `{#id}`  →  `Title #id`
  *   - Title-used-as-id  →  `Title`
- *   - Auto-generated    →  `#id`
  *
  * With `showIds: false`:
- *   - Always just the title (or `#id` for auto-generated).
+ *   - Always just the title.
  *
  * Word count is appended when `wordCount` is provided.
  */
 function formatLabel(section: ParsedSection, showIds: boolean, wordCount?: number): string {
   const { title, id } = section;
 
-  let label: string;
-  if (!title) {
-    label = `#${id}`;
-  } else if (!showIds || id === title) {
-    label = title;
-  } else {
-    label = `${title} #${id}`;
-  }
+  const label = !showIds || id === title ? title : `${title} #${id}`;
 
   if (wordCount !== undefined) {
-    label += `  —  ${formatWordCount(wordCount)} words`;
+    return `${label}  —  ${formatWordCount(wordCount)} words`;
   }
 
   return label;

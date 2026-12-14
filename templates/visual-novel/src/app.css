@@ -23,7 +23,7 @@
     @apply text-lg leading-relaxed;
   }
 
-  /* Pages of one section are stacked in the form and shown one at a time. */
+  /* The body of the section on screen. */
   .page {
     @apply space-y-2;
   }
@@ -139,7 +139,7 @@
   }
 }
 
-/* A page fades in whenever it is shown: on a new section and on every page turn. */
+/* The body fades in whenever a new section is shown. */
 .page {
   animation: scene-fade-in 200ms ease-out;
 }

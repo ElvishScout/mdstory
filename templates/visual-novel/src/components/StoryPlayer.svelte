@@ -1,7 +1,7 @@
 <script lang="ts">
   import type { Asset, Section, Story, StoryDecision, StoryStep } from "../../../../src";
   import "./FcInput.svelte";
-  import { processHtml, splitPages, type Page } from "../lib/utils";
+  import { processHtml } from "../lib/utils";
   import { customHelpers } from "../lib/helpers";
   import type { BackgroundTransition, VisualNovelEnv } from "../lib/env";
 
@@ -17,10 +17,6 @@
 
   /** The section on screen. No history is kept: every section replaces the previous one. */
   let step: StoryStep | null = $state(null);
-  /** The pages of the current section, split at every top-level `<hr>`. */
-  let pages: Page[] = $state([]);
-  /** Index of the page on screen. */
-  let pageIndex = $state(0);
   /** True while the current section is waiting for the player. */
   let awaiting = $state(false);
 
@@ -43,7 +39,6 @@
   let layers: BackgroundLayer[] = $state([]);
   let nextLayerId = 0;
 
-  let boxRef: HTMLDivElement | null = $state(null);
   let formRef: HTMLFormElement | null = $state(null);
 
   /** The play generator of the current run, tagged with the epoch that started it. */
@@ -51,11 +46,12 @@
   /** Bumped on every start/stop so results from a superseded run are dropped. */
   let epoch = 0;
 
-  /** True while a click anywhere advances: the page on screen shows no button. */
-  const clickable = $derived(isClickable());
+  /** True while a click anywhere advances: the section on screen offers no choice. */
+  const clickable = $derived(awaiting && !offersChoices());
 
-  function isClickable(): boolean {
-    return awaiting && !pages[pageIndex]?.hasButtons;
+  /** Whether the section on screen has choices to pick from. */
+  function offersChoices(): boolean {
+    return (step?.navs.length ?? 0) > 0;
   }
 
   /** Ends the current run, if any. Takes effect at the next yield; hooks cannot be interrupted. */
@@ -120,8 +116,6 @@
     }
 
     step = null;
-    pages = [];
-    pageIndex = 0;
     layers = [];
     const env: VisualNovelEnv = { background: setBackground };
     const gen = story.session().play({ adapter: "html", helpers: customHelpers, env });
@@ -156,8 +150,6 @@
       }
 
       step = result.value;
-      pages = splitPages(result.value.text);
-      pageIndex = 0;
       awaiting = true;
     } catch (err) {
       console.error(err);
@@ -178,16 +170,7 @@
   }
 
   function handlePlayerClick() {
-    if (!isClickable() || !formRef) {
-      return;
-    }
-
-    if (pageIndex < pages.length - 1) {
-      // Another page of the same section: show it without leaving the section.
-      pageIndex += 1;
-      if (boxRef) {
-        boxRef.scrollTop = 0;
-      }
+    if (!clickable || !formRef) {
       return;
     }
 
@@ -277,17 +260,12 @@
       {#key step}
         <div
           class="scene relative w-full max-w-3xl max-h-full overflow-auto px-6 py-5 rounded-lg border border-zinc-300 bg-white/90 shadow-lg"
-          bind:this={boxRef}
         >
           <!-- svelte-ignore a11y_no_noninteractive_element_interactions -->
           <form bind:this={formRef} onkeydown={handleFormKeyDown} onsubmit={handleFormSubmit}>
-            <!-- Every page of the section stays in the form, so inputs on earlier
-                 pages are still submitted; only the page on screen is shown. -->
-            {#each pages as page, i}
-              <div class="page" hidden={i !== pageIndex}>
-                {@html processHtml(page.html, !awaiting)}
-              </div>
-            {/each}
+            <div class="page">
+              {@html processHtml(step.text, !awaiting)}
+            </div>
           </form>
           {#if clickable}
             <span class="continue-hint absolute right-4 bottom-3 text-indigo-600 select-none" aria-hidden="true">▼</span>

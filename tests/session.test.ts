@@ -175,6 +175,99 @@ export default {
 });
 
 // ---------------------------------------------------------------------------
+// Sections opened by a separator
+// ---------------------------------------------------------------------------
+
+describe("sections opened by a separator", () => {
+  it("gives each page its own layer and hooks", async () => {
+    const story = await makeStory(`\
+# Start
+
+<script>
+export default {
+  onEnter() {
+    this.fromStart = "start";
+  },
+};
+</script>
+
+first
+
+---
+
+<script>
+export default {
+  onEnter() {
+    this.local = "second";
+  },
+};
+</script>
+
+second {{fromStart}} {{local}}
+`);
+
+    const steps = await drive(story.session().play(OPTIONS), () => ({ type: "continue" as const }));
+
+    // The root, Start with its own body, then the page the separator opens.
+    expect(steps.map((step) => step.path.length)).toEqual([0, 1, 2]);
+    expect(steps[1].text).toContain("first");
+    expect(steps[1].text).not.toContain("second");
+    expect(steps[2].text.trim()).toBe("second start second");
+  });
+
+  it("keeps a page's writes out of the next page", async () => {
+    const story = await makeStory(`\
+# Start
+
+---
+
+<script>
+export default {
+  onEnter() {
+    this.local = "first";
+  },
+};
+</script>
+
+first
+
+---
+
+second {{local}}
+`);
+
+    const steps = await drive(story.session().play(OPTIONS), () => ({ type: "continue" as const }));
+
+    expect(steps.map((step) => step.path.length)).toEqual([0, 1, 2, 2]);
+    expect(steps[3].text.trim()).toBe("second");
+  });
+
+  it("submits a page's inputs when the page is left", async () => {
+    const story = await makeStory(`\
+---
+scope:
+  name: hero
+---
+# Start
+
+---
+
+{{input "string" name="hero"}}
+
+---
+
+hello {{name}}
+`);
+
+    const steps = await drive(story.session().play(OPTIONS), (step) =>
+      step.inputs.length ? { type: "continue", data: { inputs: { name: "ada" } } } : { type: "continue" },
+    );
+
+    expect(steps[3].text.trim()).toBe("hello ada");
+  });
+});
+
+// ---------------------------------------------------------------------------
 // StorySession env
 // ---------------------------------------------------------------------------
 
