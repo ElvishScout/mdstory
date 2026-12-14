@@ -89,12 +89,12 @@ export type HelperOutput =
  * Anything asynchronous has to be prepared by the host or by a section module
  * hook.
  */
-export interface HelperFn {
-  (this: Readonly<Record<string, unknown>>, param: HelperParam, env: Env): HelperOutput;
+export interface HelperFn<E extends Env = Env> {
+  (this: Readonly<Record<string, unknown>>, param: HelperParam, env: E): HelperOutput;
 }
 
 /** Custom helpers by the name templates call them by. */
-export type HelperMap = Record<string, HelperFn>;
+export type HelperMap<E extends Env = Env> = Record<string, HelperFn<E>>;
 
 /** Presentation layer for one output format. */
 export interface RenderAdapter {

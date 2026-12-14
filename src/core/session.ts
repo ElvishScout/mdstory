@@ -48,8 +48,8 @@ export type StoryDecisionData = StoryDecisionFields | FormData;
  */
 export type StoryDecision = { type: "end" } | { type: "continue"; data?: StoryDecisionData };
 
-/** Options for interactive playback. */
-export interface PlayOptions extends RenderOptions {
+/** Options for interactive playback. `E` is the shape of the host environment the hooks and helpers receive. */
+export interface PlayOptions<E extends Env = Env> extends RenderOptions<E> {
   /**
    * Log the current path and merged scope before each render.
    * Defaults to `window.MDSTORY.debug`; pass an explicit value to override it.
@@ -431,7 +431,7 @@ export class StorySession {
    * Renders a section.  Returns `null` when the path resolves to no section.
    * The rendered result is what the play loop yields to the host.
    */
-  private renderSection(view: ScopeView, options: PlayOptions): RenderResult | null {
+  private renderSection<E extends Env>(view: ScopeView, options: PlayOptions<E>): RenderResult | null {
     const section = this.story.root.walk(view.path);
     if (!section) {
       return null;
@@ -445,7 +445,7 @@ export class StorySession {
 
     // Helpers get the session env rather than `options.env`, so hooks and
     // helpers of one play loop share the very same object.
-    return section.render({ ...this.story.assets, ...renderScope }, { ...options, env: this.env });
+    return section.render({ ...this.story.assets, ...renderScope }, { ...options, env: this.env as E });
   }
 
   /** Fire onLeave for a single section. */
@@ -469,7 +469,7 @@ export class StorySession {
    * rolling back the scope layers or the current position. Hosts that want a
    * clean slate create a fresh session.
    */
-  private async *runLoop(options: PlayOptions): AsyncGenerator<StoryStep, void, StoryDecision> {
+  private async *runLoop<E extends Env>(options: PlayOptions<E>): AsyncGenerator<StoryStep, void, StoryDecision> {
     if (this.playing) {
       throw new Error("This session is already being played — return() the running generator first.");
     }
@@ -552,7 +552,7 @@ export class StorySession {
    * - **One loop per session** — starting a second generator on a session that
    *   is already being played throws.
    */
-  play(options: PlayOptions): AsyncGenerator<StoryStep, void, StoryDecision> {
+  play<E extends Env = Env>(options: PlayOptions<E>): AsyncGenerator<StoryStep, void, StoryDecision> {
     return this.runLoop(options);
   }
 

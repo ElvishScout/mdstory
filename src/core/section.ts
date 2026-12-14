@@ -154,7 +154,7 @@ export class Section {
   }
 
   /** Renders the section template with the given scope and render options. */
-  render(scope: Scope, options: RenderOptions = {}): RenderResult {
+  render<E extends Env = Env>(scope: Scope, options: RenderOptions<E> = {}): RenderResult {
     return renderTemplate(this.template, scope, {
       ...options,
       helpers: { ...options.helpers, ...this.visibleHelpers() },

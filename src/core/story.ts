@@ -1,5 +1,5 @@
 import type { Assets, Metadata } from "./schema.js";
-import type { TemplateOptions } from "./definitions.js";
+import type { Env, TemplateOptions } from "./definitions.js";
 import { Section } from "./section.js";
 import type { CompileStoryOptions, CompiledStory } from "./compiler.js";
 import type { ParseStoryOptions } from "./parser.js";
@@ -122,7 +122,7 @@ export class Story {
    * {@link StorySession.play}. The session stays internal, so a host that needs
    * to save or load should create one with {@link session} and drive it itself.
    */
-  play(options: PlayOptions): AsyncGenerator<StoryStep, void, StoryDecision> {
+  play<E extends Env = Env>(options: PlayOptions<E>): AsyncGenerator<StoryStep, void, StoryDecision> {
     return this.session().play(options);
   }
 }

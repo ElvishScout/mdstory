@@ -17,20 +17,20 @@ import {
   type RenderAdapter,
 } from "./adapter.js";
 
-/** Rendering options. */
-export interface RenderOptions {
+/** Rendering options. `E` is the shape of the host environment the helpers receive. */
+export interface RenderOptions<E extends Env = Env> {
   /** Output adapter: a built-in format name or a custom adapter. Defaults to `"markdown"`. */
   adapter?: OutputFormat | RenderAdapter;
   /**
    * Custom Handlebars helpers available to every template.
    * Names must not collide with the built-in `input`, `nav` and `linebreak` helpers.
    */
-  helpers?: HelperMap;
+  helpers?: HelperMap<E>;
   /**
    * Arbitrary host-provided objects passed to every custom helper as its
    * second argument. Defaults to an empty object.
    */
-  env?: Env;
+  env?: E;
 }
 
 /** The rendering result containing rendered text and extracted fields. */
@@ -135,10 +135,10 @@ function applyOutput(output: HelperOutput, param: HelperParam, inputs: InputFiel
 }
 
 /** Registers the host-supplied custom helpers. */
-function customHelpers(
-  helpers: HelperMap | undefined,
+function customHelpers<E extends Env>(
+  helpers: HelperMap<E> | undefined,
   base: HelperBase,
-  env: Env,
+  env: E,
   inputs: InputField[],
   navs: NavChoice[],
 ): HelperDeclareSpec {
@@ -225,10 +225,10 @@ function dropEmptyBlocks(html: string): string {
  *
  * @throws If the template was precompiled for another format than the adapter's.
  */
-export function renderTemplate(
+export function renderTemplate<E extends Env = Env>(
   template: CompiledTemplate,
   scope: Scope,
-  options: RenderOptions = {},
+  options: RenderOptions<E> = {},
 ): RenderResult {
   const adapter = resolveAdapter(options.adapter);
   if (adapter.format !== template.format) {
@@ -249,7 +249,8 @@ export function renderTemplate(
 
   const helpers: HelperDeclareSpec = {
     ...builtinHelpers(adapter, inputs, navs),
-    ...customHelpers(options.helpers, base, options.env ?? {}, inputs, navs),
+    // Without an env the helpers get an empty object, which no host-specific `E` can satisfy.
+    ...customHelpers(options.helpers, base, (options.env ?? {}) as E, inputs, navs),
   };
 
   const rendered = resolveDelegate(template)(scope, { helpers });
