@@ -175,6 +175,6 @@ export async function fromSource(source: string, options?: StoryOptions): Promis
 /** Loads a story from a path or URL and resolves includes relative to each containing resource. */
 export async function fromPath(path: string, options?: StoryOptions): Promise<Story> {
   const normalizedPath = await normalizePath(path, options?.base);
-  const source = await (options?.resolveInclude ?? loadSource)(normalizedPath);
+  const source = await (options?.loadSource ?? loadSource)(normalizedPath);
   return fromCompiled(compileStory(await parseStorySource(source, { ...options, base: normalizedPath }), options));
 }

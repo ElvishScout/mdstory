@@ -268,9 +268,10 @@ Included text is spliced in before parsing, so heading levels in the included fi
 assets:
   map: "https://example.com/map.png"
   bgm: { url: "https://example.com/audio.mp3", mime: "audio/mpeg" }
+  bg: "./img/bg.png"
 ```
 
-A plain string infers its MIME type from the file extension. Assets exist in the render scope only: templates read `{{map.url}}` and `{{map.mime}}`, hooks do not see them, and a scope variable of the same name takes precedence.
+A plain string infers its MIME type from the file extension. Every asset URL is normalized the same way an `!include` target is: a URL that carries a scheme (`https:`, `data:`, …) stays a URL, while a path — relative or starting at a root — is resolved against the story file. Assets exist in the render scope only: templates read `{{map.url}}` and `{{map.mime}}`, hooks do not see them, and a scope variable of the same name takes precedence.
 
 ### 9.2 Styles
 

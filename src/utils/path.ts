@@ -24,32 +24,57 @@ async function nodeFs() {
   return isBrowser() ? null : dynamicImport("node:fs/promises");
 }
 
-function isUrl(path: string) {
-  return /^https?:\/\//.test(path);
+/**
+ * Whether `path` already carries a URL scheme (`https:`, `file:`, `data:` …).
+ * A Windows drive letter is a path, not a scheme.
+ */
+export function hasUrlScheme(path: string): boolean {
+  return /^[a-zA-Z][a-zA-Z\d+\-.]*:/.test(path) && !/^[a-zA-Z]:[\\/]/.test(path);
 }
 
+/**
+ * Normalizes any path or URL a story writes into one canonical URL: a scheme
+ * (`http(s):`, `data:` …) is kept as it is, a path in a browser is resolved
+ * against the page, and a local file becomes a `file://` URL.
+ *
+ * `base` is the path or URL the target was written in. It is taken as a file,
+ * unless it ends with a separator — the rule `!include()` targets follow.
+ */
 export async function normalizePath(path: string, base?: string) {
-  if (isUrl(path)) {
+  if (hasUrlScheme(path)) {
     return new URL(path).toString();
   }
-  if (base && isUrl(base)) {
-    return new URL(path, base).toString();
-  }
+
   const location = browserLocation();
   if (location) {
     return new URL(path, base ?? location.href).toString();
   }
-  const pathModule = (await nodePath())!;
-  if (base) {
-    const baseDir = /[/\\]$/.test(base) ? base : pathModule.dirname(base);
-    return pathModule.resolve(baseDir, path);
+
+  if (base && hasUrlScheme(base) && !base.startsWith("file:")) {
+    return new URL(path, base).toString();
   }
-  return pathModule.resolve(path);
+
+  const pathModule = (await nodePath())!;
+  const { fileURLToPath, pathToFileURL } = await dynamicImport("node:url");
+  const basePath = base === undefined ? undefined : base.startsWith("file:") ? fileURLToPath(base) : base;
+  // `base` is a file unless it ends with a separator; a `file://` URL says so with a trailing `/`.
+  const baseIsDirectory = base !== undefined && /[/\\]$/.test(base);
+  const baseDir = basePath === undefined || baseIsDirectory ? basePath : pathModule.dirname(basePath);
+  const resolved = baseDir === undefined ? pathModule.resolve(path) : pathModule.resolve(baseDir, path);
+  const url = pathToFileURL(resolved).toString();
+  // A target written as a directory stays one.
+  return /[/\\]$/.test(path) && !url.endsWith("/") ? `${url}/` : url;
 }
 
+/**
+ * Reads the source text behind a path {@link normalizePath} already
+ * normalized: fetched over `http(s)`, read from disk for a `file://` URL.
+ */
 export async function loadSource(normalizedPath: string) {
-  if (isUrl(normalizedPath)) {
+  if (/^https?:/.test(normalizedPath)) {
     return await (await fetch(normalizedPath)).text();
   }
-  return (await (await nodeFs())!.readFile(normalizedPath, "utf-8")) as string;
+  const { fileURLToPath } = await dynamicImport("node:url");
+  const path = normalizedPath.startsWith("file:") ? fileURLToPath(normalizedPath) : normalizedPath;
+  return (await (await nodeFs())!.readFile(path, "utf-8")) as string;
 }

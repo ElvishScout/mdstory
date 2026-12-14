@@ -1,12 +1,15 @@
 import { describe, it, expect } from "vitest";
+import path from "node:path";
+import { pathToFileURL } from "node:url";
 import { parseStorySource } from "../src/core/parser.js";
-import type { IncludeResolver, ParsedSection } from "../src/core/parser.js";
+import type { ParsedSection, SourceLoader } from "../src/core/parser.js";
+import { normalizePath } from "../src/utils/index.js";
 
 // ---------------------------------------------------------------------------
 // Helpers
 // ---------------------------------------------------------------------------
 
-function fakeInclude(files: Record<string, string>): IncludeResolver {
+function fakeLoader(files: Record<string, string>): SourceLoader {
   return (fullPath: string): string => {
     if (files[fullPath] !== undefined) {
       return files[fullPath];
@@ -24,7 +27,7 @@ function fakeInclude(files: Record<string, string>): IncludeResolver {
 async function parse(src: string, includes?: Record<string, string>) {
   const story = await parseStorySource(src, {
     base: "/test/story.md",
-    resolveInclude: includes ? fakeInclude(includes) : undefined,
+    loadSource: includes ? fakeLoader(includes) : undefined,
   });
   return { ...story, templateOf: (section: ParsedSection) => section.template };
 }
@@ -104,6 +107,42 @@ describe("parseStorySource", () => {
       const r = await parse(src);
       expect(r.metadata.assets).toEqual({
         bg: { url: "https://example.com/bg.png", mime: "image/png" },
+      });
+    });
+
+    it("normalizes relative asset URLs against the story's base", async () => {
+      const src = [
+        "---",
+        "assets:",
+        "  bg: ./img/bg.png",
+        "  up: ../shared/logo.svg",
+        "  obj: { url: audio/bgm.mp3, mime: audio/mpeg }",
+        "---",
+        "# A",
+      ].join("\n");
+      const r = await parse(src);
+      expect(r.metadata.assets).toEqual({
+        bg: { url: await normalizePath("./img/bg.png", "/test/story.md"), mime: "image/png" },
+        up: { url: await normalizePath("../shared/logo.svg", "/test/story.md"), mime: "image/svg+xml" },
+        obj: { url: await normalizePath("audio/bgm.mp3", "/test/story.md"), mime: "audio/mpeg" },
+      });
+    });
+
+    it("normalizes every asset URL, keeping the ones that carry a scheme", async () => {
+      const src = [
+        "---",
+        "assets:",
+        "  web: https://example.com/bg.png",
+        "  data: data:image/svg+xml,%3Csvg%3E",
+        "  root: /static/bg.png",
+        "---",
+        "# A",
+      ].join("\n");
+      const r = await parse(src);
+      expect(r.metadata.assets).toEqual({
+        web: { url: "https://example.com/bg.png", mime: "image/png" },
+        data: { url: "data:image/svg+xml,%3Csvg%3E", mime: undefined },
+        root: { url: pathToFileURL(path.resolve("/static/bg.png")).toString(), mime: "image/png" },
       });
     });
 
@@ -529,7 +568,7 @@ describe("parseStorySource", () => {
       ].join("\n");
       const r = await parseStorySource(src, {
         base: "/test/story.md",
-        resolveInclude: fakeInclude(includes),
+        loadSource: fakeLoader(includes),
       });
 
       const story = r.root.children[0];
@@ -549,7 +588,7 @@ describe("parseStorySource", () => {
       await expect(
         parseStorySource(src, {
           base: "/test/story.md",
-          resolveInclude: fakeInclude(includes),
+          loadSource: fakeLoader(includes),
         }),
       ).rejects.toThrow(/circular/i);
     });

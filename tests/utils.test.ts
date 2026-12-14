@@ -1,6 +1,9 @@
 import { describe, it, expect } from "vitest";
+import path from "node:path";
+import { pathToFileURL } from "node:url";
 import { parseKeyValuePairs } from "../src/utils/object.js";
 import { StableIdGenerator } from "../src/utils/id.js";
+import { hasUrlScheme, loadSource, normalizePath } from "../src/utils/path.js";
 import { mergeScripts } from "../src/utils/script.js";
 import { injectTemplateData, type TemplateData } from "../src/utils/template.js";
 import type { CompiledStory } from "../src/core/compiler.js";
@@ -473,5 +476,58 @@ describe("injectTemplateData", () => {
     };
     const window = evaluate(injectTemplateData(template, { compiledStory: tricky, options: {} }));
     expect(window.MDSTORY).toEqual({ compiledStory: tricky, options: {} });
+  });
+});
+
+// ---------------------------------------------------------------------------
+// normalizePath / loadSource unit tests
+// ---------------------------------------------------------------------------
+
+describe("normalizePath", () => {
+  const dir = path.resolve("tests");
+  const dirBase = `${dir}${path.sep}`;
+  const fileUrl = (target: string) => pathToFileURL(target).toString();
+
+  it("turns a local path into a file URL", async () => {
+    expect(await normalizePath("./parser.test.ts", dirBase)).toBe(fileUrl(path.join(dir, "parser.test.ts")));
+    expect(await normalizePath("parser.test.ts", path.join(dir, "story.md"))).toBe(
+      fileUrl(path.join(dir, "parser.test.ts")),
+    );
+    expect(await normalizePath("../package.json", dirBase)).toBe(fileUrl(path.resolve(dir, "../package.json")));
+    expect(await normalizePath(path.join(dir, "parser.test.ts"))).toBe(fileUrl(path.join(dir, "parser.test.ts")));
+  });
+
+  it("resolves a relative target against a file URL base", async () => {
+    const base = fileUrl(path.join(dir, "story.md"));
+    expect(await normalizePath("./ch.md", base)).toBe(fileUrl(path.join(dir, "ch.md")));
+    expect(await normalizePath("../shared/logo.svg", base)).toBe(fileUrl(path.resolve(dir, "../shared/logo.svg")));
+  });
+
+  it("keeps a target written as a directory one", async () => {
+    expect(await normalizePath("./", dirBase)).toBe(`${fileUrl(dir)}/`);
+  });
+
+  it("keeps a URL that carries a scheme as it is", async () => {
+    expect(await normalizePath("https://example.com/a.md")).toBe("https://example.com/a.md");
+    expect(await normalizePath("data:image/svg+xml,%3Csvg%3E")).toBe("data:image/svg+xml,%3Csvg%3E");
+  });
+});
+
+describe("hasUrlScheme", () => {
+  it("tells a scheme from a Windows drive letter", () => {
+    expect(hasUrlScheme("https://example.com")).toBe(true);
+    expect(hasUrlScheme("data:text/plain,hi")).toBe(true);
+    expect(hasUrlScheme("file:///D:/a")).toBe(true);
+    expect(hasUrlScheme("C:\\img\\bg.png")).toBe(false);
+    expect(hasUrlScheme("C:/img/bg.png")).toBe(false);
+    expect(hasUrlScheme("./bg.png")).toBe(false);
+  });
+});
+
+describe("loadSource", () => {
+  it("reads the source behind a file URL", async () => {
+    const url = await normalizePath("./package.json", `${path.resolve(".")}${path.sep}`);
+    expect(url.startsWith("file://")).toBe(true);
+    expect(JSON.parse(await loadSource(url)).name).toBe("@elvishscout/mdstory");
   });
 });

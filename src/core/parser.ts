@@ -4,7 +4,7 @@ import pluginAttrs from "markdown-it-attrs";
 import pluginFrontMatter from "markdown-it-front-matter";
 
 import { MetadataSchema, SectionModuleSchema } from "./schema.js";
-import type { Metadata } from "./schema.js";
+import type { Asset, Assets, Metadata } from "./schema.js";
 import { assertHelperNames } from "./adapter.js";
 import { loadSource, mergeScripts, normalizePath, StableIdGenerator } from "../utils/index.js";
 
@@ -24,15 +24,15 @@ interface SourceBlock {
   content: string;
 }
 
-/** Resolves an `!include()` target path into story source text. */
-export type IncludeResolver = (path: string) => string | Promise<string>;
+/** Loads the source text of a path that {@link normalizePath} already normalized. */
+export type SourceLoader = (path: string) => string | Promise<string>;
 
 /** Options controlling how a story source is parsed. */
 export interface ParseStoryOptions {
-  /** Base path or URL that relative `!include()` targets are resolved against. */
+  /** Base path or URL that relative `!include()` targets and asset URLs are resolved against. */
   base: string;
-  /** Loader used to fetch `!include()` targets and other referenced sources. */
-  resolveInclude: IncludeResolver;
+  /** Loads the source text of an `!include()` target from its normalized path; defaults to reading the file system or the network. */
+  loadSource: SourceLoader;
 }
 
 /** A parsed section node — recursive, mirrors the heading hierarchy. */
@@ -77,7 +77,7 @@ async function expandIncludes(source: string, options: ParseStoryOptions, stack:
       throw new Error(`Circular include detected: ${[...stack, normalizedPath].join(" -> ")}`);
     }
 
-    const includedSource = await options.resolveInclude(normalizedPath);
+    const includedSource = await options.loadSource(normalizedPath);
     expanded.push(
       await expandIncludes(includedSource, { ...options, base: normalizedPath }, [...stack, normalizedPath]),
     );
@@ -90,8 +90,24 @@ async function expandIncludes(source: string, options: ParseStoryOptions, stack:
 async function resolveParseOptions(options?: Partial<ParseStoryOptions>): Promise<ParseStoryOptions> {
   return {
     base: options?.base ?? (await normalizePath("./")),
-    resolveInclude: options?.resolveInclude ?? ((path) => loadSource(path)),
+    loadSource: options?.loadSource ?? ((path) => loadSource(path)),
   };
+}
+
+/**
+ * Normalizes every asset URL against the story's base, the same way
+ * `!include()` targets are; `mime` is never touched.
+ */
+async function normalizeAssets(assets: Assets | undefined, base: string): Promise<Assets | undefined> {
+  if (!assets) {
+    return assets;
+  }
+  const entries = await Promise.all(
+    Object.entries(assets).map(
+      async ([name, asset]): Promise<[string, Asset]> => [name, { ...asset, url: await normalizePath(asset.url, base) }],
+    ),
+  );
+  return Object.fromEntries(entries);
 }
 
 /** Recursively validates the modules of a ParsedSection tree after placeholder IDs are replaced. */
@@ -288,6 +304,8 @@ export async function parseStorySource(source: string, options?: Partial<ParseSt
 
   // ── Pass 4: validate full-path uniqueness ──────────────────────────────────
   validatePaths(root, "", new Set());
+
+  metadata.assets = await normalizeAssets(metadata.assets, parseOptions.base);
 
   return { metadata, root };
 }
