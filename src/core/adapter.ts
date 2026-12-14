@@ -44,8 +44,17 @@ export interface HelperParam {
   args: any[];
   /** Named arguments supplied by the template hash, already resolved. */
   options: Record<string, any>;
-  /** Trimmed block content for block helpers; `undefined` for inline helpers. */
-  children?: string;
+  /**
+   * Renders the block content with the current context, trimmed; `undefined`
+   * for inline helpers. Lazy: nothing inside runs until it is called, and it
+   * renders at most once.
+   */
+  children?: () => string;
+  /**
+   * Renders the `{{else}}` branch with the current context, trimmed;
+   * `undefined` when the block has none. Lazy, like {@link HelperParam.children}.
+   */
+  otherwise?: () => string;
   /** Merged scope of the Section being rendered — also bound as the helper's `this`. Read-only: state changes belong in section module hooks. */
   scope: Readonly<Record<string, unknown>>;
   /** Output format of the active adapter. */

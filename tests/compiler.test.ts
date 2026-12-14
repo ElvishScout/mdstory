@@ -213,7 +213,7 @@ describe("compiler", () => {
       const template = compileTemplate("{{{{raw}}}}\n{{x}}\n{{{{/raw}}}}", "html");
       const text = renderTemplate(template, { x: "<b>" }, {
         adapter: "html",
-        helpers: { raw: (param) => ({ raw: true, text: param.children ?? "" }) },
+        helpers: { raw: (param) => ({ raw: true, text: param.children?.() ?? "" }) },
       }).text;
       expect(text).toContain("{{x}}");
       expect(text).not.toContain("<b>");

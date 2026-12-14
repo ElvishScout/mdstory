@@ -277,7 +277,7 @@ const terminalAdapter: RenderAdapter = {
 
 const helpers: Record<string, HelperFn> = {
   spoiler({ children }) {
-    return { text: `<span class="spoiler">${children ?? ""}</span>`, raw: true };
+    return { text: `<span class="spoiler">${children?.() ?? ""}</span>`, raw: true };
   },
   choice({ args: [target], escape }) {
     return {
@@ -305,14 +305,17 @@ A helper is called as `fn.call(scope, param, env)` and runs synchronously.
 
 `param` carries both what the template call supplied and the rendering context of the Section:
 
-| Property   | Type                                | Description                                                                           |
-| ---------- | ----------------------------------- | ------------------------------------------------------------------------------------- |
-| `args`     | `any[]`                             | Positional arguments from the template, already resolved.                             |
-| `options`  | `Record<string, any>`               | Named arguments from the template hash, already resolved.                             |
-| `children` | `string \| undefined`               | Block content already rendered with the current context, trimmed; `undefined` inline. |
-| `scope`    | `Readonly<Record<string, unknown>>` | Merged scope of the Section being rendered — also bound as `this`. Read-only.         |
-| `format`   | `"markdown" \| "html"`              | Format of the active adapter.                                                         |
-| `escape`   | `(value: unknown) => string`        | Escapes a value for the active format.                                                |
+| Property    | Type                                | Description                                                                      |
+| ----------- | ----------------------------------- | -------------------------------------------------------------------------------- |
+| `args`      | `any[]`                             | Positional arguments from the template, already resolved.                        |
+| `options`   | `Record<string, any>`               | Named arguments from the template hash, already resolved.                        |
+| `children`  | `(() => string) \| undefined`       | Renders the block content with the current context, trimmed; `undefined` inline. |
+| `otherwise` | `(() => string) \| undefined`       | Renders the `{{else}}` branch the same way; `undefined` when the block has none. |
+| `scope`     | `Readonly<Record<string, unknown>>` | Merged scope of the Section being rendered — also bound as `this`. Read-only.    |
+| `format`    | `"markdown" \| "html"`              | Format of the active adapter.                                                    |
+| `escape`    | `(value: unknown) => string`        | Escapes a value for the active format.                                           |
+
+`children` and `otherwise` are lazy: nothing inside a branch runs until the helper calls it, and each branch renders at most once however often it is called. A branch the helper never calls contributes no `inputs` and no `navs`.
 
 `env` is the host environment (from `PlayOptions.env`), the same object hooks receive — defaults to an empty object.
 

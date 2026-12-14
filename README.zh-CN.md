@@ -277,7 +277,7 @@ const terminalAdapter: RenderAdapter = {
 
 const helpers: Record<string, HelperFn> = {
   spoiler({ children }) {
-    return { text: `<span class="spoiler">${children ?? ""}</span>`, raw: true };
+    return { text: `<span class="spoiler">${children?.() ?? ""}</span>`, raw: true };
   },
   choice({ args: [target], escape }) {
     return {
@@ -305,14 +305,17 @@ helper 以 `fn.call(scope, param, env)` 的方式调用，同步执行。
 
 `param` 同时包含模板调用传入的内容与当前 Section 的渲染上下文：
 
-| 属性       | 类型                                | 说明                                                       |
-| ---------- | ----------------------------------- | ---------------------------------------------------------- |
-| `args`     | `any[]`                             | 模板传入的位置参数，已求值。                               |
-| `options`  | `Record<string, any>`               | 模板传入的命名参数，已求值。                               |
-| `children` | `string \| undefined`               | 已按当前上下文渲染并修剪的块内容；行内调用为 `undefined`。 |
-| `scope`    | `Readonly<Record<string, unknown>>` | 当前 Section 合并后的 scope，同时也是 `this`，只读。       |
-| `format`   | `"markdown" \| "html"`              | 当前 adapter 的输出格式。                                  |
-| `escape`   | `(value: unknown) => string`        | 按当前格式转义一个值。                                     |
+| 属性        | 类型                                | 说明                                                       |
+| ----------- | ----------------------------------- | ---------------------------------------------------------- |
+| `args`      | `any[]`                             | 模板传入的位置参数，已求值。                               |
+| `options`   | `Record<string, any>`               | 模板传入的命名参数，已求值。                               |
+| `children`  | `(() => string) \| undefined`       | 按当前上下文渲染并修剪块内容；行内调用为 `undefined`。     |
+| `otherwise` | `(() => string) \| undefined`       | 同样方式渲染 `{{else}}` 分支；没有该分支时为 `undefined`。 |
+| `scope`     | `Readonly<Record<string, unknown>>` | 当前 Section 合并后的 scope，同时也是 `this`，只读。       |
+| `format`    | `"markdown" \| "html"`              | 当前 adapter 的输出格式。                                  |
+| `escape`    | `(value: unknown) => string`        | 按当前格式转义一个值。                                     |
+
+`children` 与 `otherwise` 是惰性的：helper 调用之前，分支内的内容不会执行；每个分支最多渲染一次，重复调用返回同一结果。helper 没有调用的分支不会贡献 `inputs` 与 `navs`。
 
 `env` 是宿主环境（来自 `PlayOptions.env`），与 hook 拿到的是同一个对象，默认为空对象。
 

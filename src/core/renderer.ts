@@ -58,21 +58,35 @@ function toText(value: unknown): string {
 }
 
 /** What a single template call supplies to a helper. */
-type HelperCall = Pick<HelperParam, "args" | "options" | "children">;
+type HelperCall = Pick<HelperParam, "args" | "options" | "children" | "otherwise">;
 
 /** What every helper call of one render shares: the Section's rendering context. */
 type HelperBase = Omit<HelperParam, keyof HelperCall>;
 
 /**
+ * Wraps one block program into a thunk: lazy, so the helper decides which
+ * branch runs, and cached, so a branch contributes its inputs and navs once.
+ */
+function renderBranch(program: HelperOptions["fn"] | undefined, context: unknown): (() => string) | undefined {
+  if (!program) {
+    return undefined;
+  }
+  let rendered: string | undefined;
+  return () => (rendered ??= toText(program(context)).trim());
+}
+
+/**
  * Normalizes the raw arguments Handlebars passes to a helper into a
- * {@link HelperCall}: positional arguments, hash options and block content.
+ * {@link HelperCall}: positional arguments, hash options and the block
+ * programs.
  */
 function readCall(rawArgs: unknown[], context: unknown): HelperCall {
   const options = rawArgs[rawArgs.length - 1] as HelperOptions;
   return {
     args: rawArgs.slice(0, rawArgs.length - 1),
     options: (options.hash ?? {}) as Record<string, any>,
-    children: options.fn?.(context).trim(),
+    children: renderBranch(options.fn, context),
+    otherwise: renderBranch(options.inverse, context),
   };
 }
 
@@ -98,7 +112,7 @@ function builtinHelpers(adapter: RenderAdapter, inputs: InputField[], navs: NavC
       const param = readCall(rawArgs, this);
       const choice: NavChoice = {
         target: (param.args[0] as string | undefined) ?? null,
-        text: param.children ?? "",
+        text: param.children?.() ?? "",
       };
       navs.push(choice);
       return new Handlebars.SafeString(adapter.controls.nav(choice));

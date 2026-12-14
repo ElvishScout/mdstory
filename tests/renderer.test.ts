@@ -78,7 +78,60 @@ describe("renderTemplate custom helpers", () => {
     expect(seen[0].children).toBeUndefined();
     expect(seen[1].args).toEqual([]);
     expect(seen[1].options).toEqual({});
-    expect(seen[1].children).toBe("inner N");
+    expect(seen[1].children?.()).toBe("inner N");
+  });
+
+  it("renders a branch only when the helper calls it", () => {
+    const order: string[] = [];
+    const helpers: Record<string, HelperFn> = {
+      outer: (param) => (order.push("outer"), param.otherwise?.() ?? ""),
+      inner: () => (order.push("inner"), "IN"),
+      other: () => (order.push("other"), "OTHER"),
+    };
+
+    const result = render(`{{#outer}}.{{inner}}{{else}}.{{other}}{{/outer}}`, {}, { helpers });
+
+    expect(order).toEqual(["outer", "other"]);
+    expect(result.text).toBe(".OTHER");
+  });
+
+  it("leaves an uncalled branch out of the collected inputs and navs", () => {
+    const helpers: Record<string, HelperFn> = {
+      outer: (param) => param.children?.() ?? "",
+    };
+
+    const result = render(
+      `{{#outer}}{{#nav "t"}}go{{/nav}}{{else}}{{#nav "u"}}skip{{/nav}}{{/outer}}`,
+      {},
+      { helpers },
+    );
+
+    expect(result.navs).toEqual([{ target: "t", text: "go" }]);
+  });
+
+  it("renders a branch at most once", () => {
+    let calls = 0;
+    const helpers: Record<string, HelperFn> = {
+      outer: (param) => {
+        param.children?.();
+        param.children?.();
+        return "";
+      },
+      inner: () => (calls++, ""),
+    };
+
+    render(`{{#outer}}.{{inner}}{{/outer}}`, {}, { helpers });
+
+    expect(calls).toBe(1);
+  });
+
+  it("hands block helpers a branch whose body is a single helper", () => {
+    const helpers: Record<string, HelperFn> = {
+      outer: (param) => param.children?.() ?? "",
+      inner: () => "inner",
+    };
+
+    expect(render(`{{#outer}}{{inner}}{{/outer}}`, {}, { helpers }).text).toBe("inner");
   });
 
   it("exposes the section scope, the format and an escaping function", () => {
@@ -237,7 +290,7 @@ describe("markdown is rendered before handlebars", () => {
     let children: string | undefined;
     const helpers: Record<string, HelperFn> = {
       probe: ({ children: inner }) => {
-        children = inner;
+        children = inner?.();
         return "";
       },
     };

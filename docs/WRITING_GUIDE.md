@@ -104,7 +104,7 @@ export default {
 
 Helpers are scoped like variables: a Section sees its own helpers and those of its ancestors, and its own shadow an ancestor's helper of the same name. Ancestors and siblings do not see them. `input`, `nav` and `linebreak` are reserved. A story helper also shadows a host helper of the same name.
 
-A helper is called as `fn.call(scope, param, env)` and runs synchronously. `this` is the merged scope of the Section, also available as `param.scope`; `param` also carries `args`, `options`, `children`, `format` and `escape`. `env` is the host environment, the same object the hooks receive. A helper returns a string or `{ text, raw?, navs?, inputs? }`; `text` is escaped for the output format unless `raw` is `true`.
+A helper is called as `fn.call(scope, param, env)` and runs synchronously. `this` is the merged scope of the Section, also available as `param.scope`; `param` also carries `args`, `options`, `children`, `otherwise`, `format` and `escape`. `children` and `otherwise` are functions that render the block content and the `{{else}}` branch: nothing inside a branch runs until the helper calls it, each branch renders at most once, and a branch the helper never calls contributes no inputs and no navs. `env` is the host environment, the same object the hooks receive. A helper returns a string or `{ text, raw?, navs?, inputs? }`; `text` is escaped for the output format unless `raw` is `true`.
 
 ## 3. Scope
 
