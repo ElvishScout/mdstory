@@ -141,5 +141,8 @@ types/
 # Coding agents
 .claude/
 
+# Story works
+works/
+
 # .DS_Store
 .DS_Store
