@@ -59,7 +59,46 @@ export interface ParsedStory {
   root: ParsedSection;
 }
 
-async function expandIncludes(source: string, options: ParseStoryOptions, stack: string[] = []): Promise<string> {
+/** A front-matter block, with the path or URL its relative URLs resolve against. */
+interface FrontMatter {
+  text: string;
+  base: string;
+}
+
+const OPENING_MARKER = /^-{3,}/;
+const CLOSING_MARKER = /^ {0,3}(-+)[ \t\r]*$/;
+
+/**
+ * Splits a leading front-matter block off an included source: the first line
+ * must open with three or more dashes, and a later line must close it with at
+ * least as many. Returns the YAML text and the number of lines the block
+ * occupies, or `null` when the source does not start with a closed block.
+ */
+function takeFrontMatter(lines: string[]): { text: string; length: number } | null {
+  const opening = OPENING_MARKER.exec(lines[0]);
+  if (!opening) {
+    return null;
+  }
+  for (let i = 1; i < lines.length; i++) {
+    const closing = CLOSING_MARKER.exec(lines[i]);
+    if (closing && closing[1].length >= opening[0].length) {
+      return { text: lines.slice(1, i).join("\n"), length: i + 1 };
+    }
+  }
+  return null;
+}
+
+/**
+ * Splices every `!include()` target into `source`. A front-matter block at the
+ * top of an included file is collected into `frontMatters` instead of being
+ * spliced in, so it never reaches the templates.
+ */
+async function expandIncludes(
+  source: string,
+  options: ParseStoryOptions,
+  frontMatters: FrontMatter[],
+  stack: string[] = [],
+): Promise<string> {
   const lines = source.split("\n");
   const expanded: string[] = [];
 
@@ -77,9 +116,21 @@ async function expandIncludes(source: string, options: ParseStoryOptions, stack:
       throw new Error(`Circular include detected: ${[...stack, normalizedPath].join(" -> ")}`);
     }
 
-    const includedSource = await options.loadSource(normalizedPath);
+    const includedSource = (await options.loadSource(normalizedPath)).replace(/^\ufeff/, "");
+    const includedLines = includedSource.split("\n");
+    const frontMatter = takeFrontMatter(includedLines);
+    if (frontMatter) {
+      frontMatters.push({ text: frontMatter.text, base: normalizedPath });
+      // Blank lines keep the block from running into the content around it.
+      includedLines.fill("", 0, frontMatter.length);
+    }
     expanded.push(
-      await expandIncludes(includedSource, { ...options, base: normalizedPath }, [...stack, normalizedPath]),
+      await expandIncludes(
+        includedLines.join("\n"),
+        { ...options, base: normalizedPath },
+        frontMatters,
+        [...stack, normalizedPath],
+      ),
     );
   }
 
@@ -160,24 +211,24 @@ export async function parseStorySource(source: string, options?: Partial<ParseSt
   const isPlaceholder = (id: string) => id.startsWith(PLACEHOLDER_PREFIX);
   const rootPlaceholderId = nextPlaceholderId();
 
-  source = await expandIncludes(source, parseOptions);
+  const includedFrontMatters: FrontMatter[] = [];
+  source = await expandIncludes(source, parseOptions, includedFrontMatters);
   source = source.replace(/^\ufeff/, "").replace(/\r\n?/g, "\n");
 
   const md = new MarkdownIt({ html: true }).use(pluginAttrs).use(pluginFrontMatter, () => {});
   const tokens = md.parse(source, {});
 
-  let metadata = MetadataSchema.parse({});
-
   const headings: Heading[] = [];
   const scripts: SourceBlock[] = [];
   const styleBlocks: SourceBlock[] = [];
   const frontMatterRanges: [number, number][] = [];
+  /** Front-matter blocks in document order: the main file's first, then every included file's. */
+  const frontMatters: FrontMatter[] = [];
 
   // ── Pass 1: collect tokens ──────────────────────────────────────────────
   tokens.forEach((token, i) => {
     if (token.type === "front_matter" && token.meta) {
-      const frontMatter = MetadataSchema.parse(yaml.load(token.meta));
-      Object.assign(metadata, frontMatter);
+      frontMatters.push({ text: token.meta, base: parseOptions.base });
       if (token.map) {
         frontMatterRanges.push([token.map[0], token.map[1]]);
       }
@@ -219,6 +270,24 @@ export async function parseStorySource(source: string, options?: Partial<ParseSt
       }
     }
   });
+
+  // ── Metadata: every front-matter block in document order ─────────────────
+  // A later block overrides an earlier key; each block's assets are normalized
+  // against the file that declared them.
+  let metadata = MetadataSchema.parse({});
+  for (const { text, base } of [...frontMatters, ...includedFrontMatters]) {
+    let frontMatter: Metadata;
+    try {
+      frontMatter = MetadataSchema.parse(yaml.load(text));
+    } catch (err) {
+      // An included file may open with a page separator: say which file was read as front matter.
+      throw new Error(`Invalid front matter in ${base}: ${err instanceof Error ? err.message : String(err)}`);
+    }
+    if (frontMatter.assets) {
+      frontMatter.assets = await normalizeAssets(frontMatter.assets, base);
+    }
+    Object.assign(metadata, frontMatter);
+  }
 
   // Filter out headings that fall within frontmatter ranges
   // (markdown-it may still tokenize frontmatter content as setext headings)
@@ -304,8 +373,6 @@ export async function parseStorySource(source: string, options?: Partial<ParseSt
 
   // ── Pass 4: validate full-path uniqueness ──────────────────────────────────
   validatePaths(root, "", new Set());
-
-  metadata.assets = await normalizeAssets(metadata.assets, parseOptions.base);
 
   return { metadata, root };
 }

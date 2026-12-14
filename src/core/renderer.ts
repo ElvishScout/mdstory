@@ -1,4 +1,4 @@
-import Handlebars from "handlebars/runtime";
+import HandlebarsRuntime from "handlebars/runtime.js";
 import type { HelperDeclareSpec, HelperOptions, TemplateDelegate as HandlebarsTemplateDelegate } from "handlebars";
 
 import type { Env, Scope } from "./definitions.js";
@@ -16,6 +16,10 @@ import {
   type OutputFormat,
   type RenderAdapter,
 } from "./adapter.js";
+
+// The package ships types for `handlebars/runtime` only, while Node's ESM
+// resolver needs the `.js` extension to find the file at all.
+const Handlebars = HandlebarsRuntime as unknown as typeof import("handlebars/runtime");
 
 /** Rendering options. `E` is the shape of the host environment the helpers receive. */
 export interface RenderOptions<E extends Env = Env> {

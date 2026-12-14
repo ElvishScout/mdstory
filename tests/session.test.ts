@@ -2,6 +2,7 @@ import { describe, it, expect } from "vitest";
 import { parseStorySource } from "../src/core/parser.js";
 import { compileStory } from "../src/core/compiler.js";
 import { fromCompiled } from "../src/core/story.js";
+import type { StorySession } from "../src/core/session.js";
 import { drive } from "./drive.js";
 
 // ---------------------------------------------------------------------------
@@ -115,6 +116,61 @@ Some content.
     // Once the running generator is returned, the session can be played again.
     await gen.return();
     await expect(session.play(OPTIONS).next()).resolves.toMatchObject({ done: false });
+  });
+});
+
+// ---------------------------------------------------------------------------
+// StorySession root scope
+// ---------------------------------------------------------------------------
+
+describe("StorySession root scope", () => {
+  const SCOPED = `\
+---
+scope:
+  flags: {}
+  items: []
+---
+# Start
+<script>
+export default {
+  onEnter() {
+    this.items.push("letter");
+    this.flags.done = true;
+  },
+};
+</script>
+
+{{items.length}} {{flags.done}}
+`;
+
+  /** Plays the story once: enters Start, then ends. */
+  const playOnce = (session: StorySession) =>
+    drive(session.play(OPTIONS), (step) => (step.path.length === 0 ? { type: "continue" as const } : { type: "end" as const }));
+
+  it("gives every session its own copy of the story scope", async () => {
+    const story = await makeStory(SCOPED);
+
+    const first = story.session();
+    const second = story.session();
+    first.data.scopes[""].items.push("letter");
+    first.data.scopes[""].flags.done = true;
+
+    expect(second.data.scopes[""]).toEqual({ flags: {}, items: [] });
+    expect(story.metadata.scope).toEqual({ flags: {}, items: [] });
+  });
+
+  it("replays a story from a clean scope", async () => {
+    const story = await makeStory(SCOPED);
+
+    const first = story.session();
+    await playOnce(first);
+    const second = story.session();
+    await playOnce(second);
+
+    // Each run starts from the story scope and leaves exactly one letter behind.
+    expect(first.data.scopes[""]).toMatchObject({ items: ["letter"], flags: { done: true } });
+    expect(second.data.scopes[""]).toMatchObject({ items: ["letter"], flags: { done: true } });
+    expect(story.metadata.scope).toEqual({ flags: {}, items: [] });
   });
 });
 

@@ -592,6 +592,77 @@ describe("parseStorySource", () => {
         }),
       ).rejects.toThrow(/circular/i);
     });
+
+    it("merges front matter from included files, a later block overriding an earlier key", async () => {
+      const includes: Record<string, string> = {
+        "/test/chapter.md": ["---", "title: Chapter", "author: A", "---", "", "## Included {#inc}", "Body."].join(
+          "\n",
+        ),
+      };
+      const src = [
+        "---",
+        "title: Story",
+        "author: B",
+        "scope:",
+        "  count: 1",
+        "---",
+        "",
+        "# Story",
+        '!include("./chapter.md")',
+      ].join("\n");
+      const r = await parseStorySource(src, {
+        base: "/test/story.md",
+        loadSource: fakeLoader(includes),
+      });
+
+      expect(r.metadata).toEqual({ title: "Chapter", author: "A", scope: { count: 1 } });
+      // The block is metadata, not content.
+      expect(r.root.children[0].template).not.toContain("title: Chapter");
+      expect(r.root.children[0].children[0].id).toBe("inc");
+      expect(r.root.children[0].children[0].template).toBe("## Included {#inc}\nBody.");
+    });
+
+    it("resolves an included file's assets against that file", async () => {
+      const includes: Record<string, string> = {
+        "/test/parts/chapter.md": ["---", "assets:", "  bg: ./bg.png", "---", "", "## Included {#inc}"].join("\n"),
+      };
+      const src = ["# Story", '!include("./parts/chapter.md")'].join("\n");
+      const r = await parseStorySource(src, {
+        base: "/test/story.md",
+        loadSource: fakeLoader(includes),
+      });
+
+      expect(r.metadata.assets).toEqual({
+        bg: { url: await normalizePath("./bg.png", "/test/parts/chapter.md"), mime: "image/png" },
+      });
+    });
+
+    it("keeps a leading separator that is never closed as content", async () => {
+      const includes: Record<string, string> = {
+        "/test/part.md": ["---", "", "First page.", "", "## Part {#part}"].join("\n"),
+      };
+      const src = ["# Story", '!include("./part.md")'].join("\n");
+      const r = await parseStorySource(src, {
+        base: "/test/story.md",
+        loadSource: fakeLoader(includes),
+      });
+
+      expect(r.metadata).toEqual({});
+      expect(r.root.children[0].template).toContain("---\n\nFirst page.");
+    });
+
+    it("names the file when a leading block is not front matter", async () => {
+      const includes: Record<string, string> = {
+        "/test/part.md": ["---", "First page.", "---", "Second page."].join("\n"),
+      };
+      const src = ["# Story", '!include("./part.md")'].join("\n");
+      await expect(
+        parseStorySource(src, {
+          base: "/test/story.md",
+          loadSource: fakeLoader(includes),
+        }),
+      ).rejects.toThrow(/Invalid front matter in .*part\.md/);
+    });
   });
 
   // -- error handling --------------------------------------------------------

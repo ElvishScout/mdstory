@@ -304,9 +304,11 @@ export class StorySession {
     this.data = data ?? { scopes: {}, currentPath: null };
 
     // Invariant: the root layer always exists, so a {@link ScopeView} is never
-    // empty and hook writes can never be dropped. A fresh session seeds it from
-    // the story metadata; a restored one keeps the saved layer.
-    this.data.scopes[""] ??= data ? {} : { ...story.metadata.scope };
+    // empty and hook writes can never be dropped. A fresh session seeds it with
+    // a deep copy of the story metadata, so nested objects and arrays are never
+    // shared between sessions or with the story itself; a restored one keeps
+    // the saved layer.
+    this.data.scopes[""] ??= data ? {} : structuredClone(story.metadata.scope ?? {});
   }
 
   /** Creates a session restored from previously {@link StorySession.save saved} data. */
