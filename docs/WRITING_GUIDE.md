@@ -102,7 +102,9 @@ export default {
 </script>
 ```
 
-Helpers are scoped like variables: a Section sees its own helpers and those of its ancestors, and its own shadow an ancestor's helper of the same name. Ancestors and siblings do not see them. `input`, `nav` and `linebreak` are reserved. A helper is synchronous and returns a string or `{ text, raw?, navs?, inputs? }`; `text` is escaped for the output format unless `raw` is `true`. A story helper also shadows a host helper of the same name.
+Helpers are scoped like variables: a Section sees its own helpers and those of its ancestors, and its own shadow an ancestor's helper of the same name. Ancestors and siblings do not see them. `input`, `nav` and `linebreak` are reserved. A story helper also shadows a host helper of the same name.
+
+A helper is called as `fn.call(scope, param, env)` and runs synchronously. `this` is the merged scope of the Section, also available as `param.scope`; `param` also carries `args`, `options`, `children`, `format` and `escape`. `env` is the host environment, the same object the hooks receive. A helper returns a string or `{ text, raw?, navs?, inputs? }`; `text` is escaped for the output format unless `raw` is `true`.
 
 ## 3. Scope
 
@@ -140,18 +142,18 @@ Saving a session stores every layer and the current position. Layer values are s
 
 ## 4. Hooks
 
-| Hook      | Parameter                | Runs                                                 |
-| --------- | ------------------------ | ---------------------------------------------------- |
-| `data`    | `{ scope, env }`         | on every entry, after the Section's layer is cleared |
-| `onEnter` | `{ scope, env }`         | on every entry, after `data()`                       |
-| `onLeave` | `{ scope, target, env }` | when the Section is left, including at story end     |
+| Hook      | Parameters                 | Runs                                                 |
+| --------- | -------------------------- | ---------------------------------------------------- |
+| `data`    | `({ scope }, env)`         | on every entry, after the Section's layer is cleared |
+| `onEnter` | `({ scope }, env)`         | on every entry, after `data()`                       |
+| `onLeave` | `({ scope, target }, env)` | when the Section is left, including at story end     |
 
 - `data()` returns the variables of the Section's own layer and reads ancestors through `this`; state changes belong in `onEnter()` and `onLeave()`.
 - `onEnter()` applies the state changes of the current visit.
 - `onLeave()` settles state. `target` is the resolved destination as a dot-separated path from the first heading below the root, or `null` when the story ends.
 - Hooks may be `async`.
 - Functions declared with `function` or method shorthand can use `this`; arrow functions use the `scope` parameter.
-- `env` holds host-provided objects shared by all hooks for one play loop. Story state goes into scope variables.
+- `env`, the second argument of every hook and of every helper, holds host-provided objects shared by the whole play loop. Story state goes into scope variables.
 
 ## 5. Navigation
 

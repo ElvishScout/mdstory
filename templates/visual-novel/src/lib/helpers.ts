@@ -3,7 +3,7 @@ import { createElementHtml, type HtmlAttrs } from "../../../../src/utils";
 
 /** Extra helpers available to stories in the visual novel page. */
 export const customHelpers: Record<string, HelperFn> = {
-  embed({ args, options }, context) {
+  embed({ args, options, escape }) {
     let asset = args[0] as Asset | string | undefined;
     if (typeof asset === "string") {
       asset = { url: asset };
@@ -17,7 +17,7 @@ export const customHelpers: Record<string, HelperFn> = {
     const html = createElementHtml("object", attrs);
     if (options.label !== undefined) {
       return {
-        text: `<figure>${html}<figcaption>${context.escape(options.label)}</figcaption></figure>`,
+        text: `<figure>${html}<figcaption>${escape(options.label)}</figcaption></figure>`,
         raw: true,
       };
     }

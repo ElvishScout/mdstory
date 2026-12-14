@@ -1,13 +1,12 @@
 import Handlebars from "handlebars/runtime";
 import type { HelperDeclareSpec, HelperOptions, TemplateDelegate as HandlebarsTemplateDelegate } from "handlebars";
 
-import type { Scope } from "./definitions.js";
+import type { Env, Scope } from "./definitions.js";
 import type { CompiledTemplate } from "./compiler.js";
 import {
   assertHelperNames,
   htmlAdapter,
   markdownAdapter,
-  type HelperContext,
   type HelperMap,
   type HelperOutput,
   type HelperParam,
@@ -27,6 +26,11 @@ export interface RenderOptions {
    * Names must not collide with the built-in `input`, `nav` and `linebreak` helpers.
    */
   helpers?: HelperMap;
+  /**
+   * Arbitrary host-provided objects passed to every custom helper as its
+   * second argument. Defaults to an empty object.
+   */
+  env?: Env;
 }
 
 /** The rendering result containing rendered text and extracted fields. */
@@ -53,11 +57,17 @@ function toText(value: unknown): string {
   return value === null || value === undefined ? "" : String(value);
 }
 
+/** What a single template call supplies to a helper. */
+type HelperCall = Pick<HelperParam, "args" | "options" | "children">;
+
+/** What every helper call of one render shares: the Section's rendering context. */
+type HelperBase = Omit<HelperParam, keyof HelperCall>;
+
 /**
  * Normalizes the raw arguments Handlebars passes to a helper into a
- * {@link HelperParam}: positional arguments, hash options and block content.
+ * {@link HelperCall}: positional arguments, hash options and block content.
  */
-function readParam(rawArgs: unknown[], context: unknown): HelperParam {
+function readCall(rawArgs: unknown[], context: unknown): HelperCall {
   const options = rawArgs[rawArgs.length - 1] as HelperOptions;
   return {
     args: rawArgs.slice(0, rawArgs.length - 1),
@@ -74,7 +84,7 @@ function readParam(rawArgs: unknown[], context: unknown): HelperParam {
 function builtinHelpers(adapter: RenderAdapter, inputs: InputField[], navs: NavChoice[]): HelperDeclareSpec {
   return {
     input(...rawArgs: unknown[]) {
-      const param = readParam(rawArgs, this);
+      const param = readCall(rawArgs, this);
       const entry = Object.entries(param.options)[0];
       if (!entry) {
         return new Handlebars.SafeString("");
@@ -85,7 +95,7 @@ function builtinHelpers(adapter: RenderAdapter, inputs: InputField[], navs: NavC
       return new Handlebars.SafeString(adapter.controls.input(field));
     },
     nav(...rawArgs: unknown[]) {
-      const param = readParam(rawArgs, this);
+      const param = readCall(rawArgs, this);
       const choice: NavChoice = {
         target: (param.args[0] as string | undefined) ?? null,
         text: param.children ?? "",
@@ -94,35 +104,36 @@ function builtinHelpers(adapter: RenderAdapter, inputs: InputField[], navs: NavC
       return new Handlebars.SafeString(adapter.controls.nav(choice));
     },
     linebreak(...rawArgs: unknown[]) {
-      const param = readParam(rawArgs, this);
+      const param = readCall(rawArgs, this);
       return new Handlebars.SafeString(adapter.controls.linebreak((param.args[0] as number | undefined) ?? 1));
     },
   };
 }
 
 /** Applies a custom helper's return value and records what it contributes. */
-function applyOutput(output: HelperOutput, context: HelperContext, inputs: InputField[], navs: NavChoice[]): string {
+function applyOutput(output: HelperOutput, param: HelperParam, inputs: InputField[], navs: NavChoice[]): string {
   if (typeof output === "string") {
-    return context.escape(output);
+    return param.escape(output);
   }
   inputs.push(...(output.inputs ?? []));
   navs.push(...(output.navs ?? []));
-  return output.raw ? output.text : context.escape(output.text);
+  return output.raw ? output.text : param.escape(output.text);
 }
 
 /** Registers the host-supplied custom helpers. */
 function customHelpers(
   helpers: HelperMap | undefined,
-  context: HelperContext,
+  base: HelperBase,
+  env: Env,
   inputs: InputField[],
   navs: NavChoice[],
 ): HelperDeclareSpec {
   const spec: HelperDeclareSpec = {};
   assertHelperNames(helpers);
   for (const [name, fn] of Object.entries(helpers ?? {})) {
-    spec[name] = function (...rawArgs: unknown[]) {
-      const param = readParam(rawArgs, this);
-      return new Handlebars.SafeString(applyOutput(fn(param, context), context, inputs, navs));
+    spec[name] = function (this: unknown, ...rawArgs: unknown[]) {
+      const param: HelperParam = { ...readCall(rawArgs, this), ...base };
+      return new Handlebars.SafeString(applyOutput(fn.call(param.scope, param, env), param, inputs, navs));
     };
   }
   return spec;
@@ -216,7 +227,7 @@ export function renderTemplate(
   const inputs: InputField[] = [];
   const navs: NavChoice[] = [];
 
-  const context: HelperContext = {
+  const base: HelperBase = {
     scope: Object.freeze({ ...scope }),
     format: adapter.format,
     escape: (value) => (adapter.format === "html" ? Handlebars.escapeExpression(toText(value)) : toText(value)),
@@ -224,7 +235,7 @@ export function renderTemplate(
 
   const helpers: HelperDeclareSpec = {
     ...builtinHelpers(adapter, inputs, navs),
-    ...customHelpers(options.helpers, context, inputs, navs),
+    ...customHelpers(options.helpers, base, options.env ?? {}, inputs, navs),
   };
 
   const rendered = resolveDelegate(template)(scope, { helpers });

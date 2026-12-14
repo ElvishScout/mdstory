@@ -1,4 +1,5 @@
 import { createElementHtml, type HtmlAttrs } from "../utils/html.js";
+import type { Env } from "./definitions.js";
 
 /** Output format produced by a render adapter. */
 export type OutputFormat = "markdown" | "html";
@@ -34,7 +35,10 @@ export interface Controls {
   linebreak(count: number): string;
 }
 
-/** Parameters passed to every custom helper. */
+/**
+ * Parameters passed to every custom helper: what the template call supplied,
+ * plus the read-only rendering context of the Section being rendered.
+ */
 export interface HelperParam {
   /** Positional arguments supplied by the template, already resolved. */
   args: any[];
@@ -42,11 +46,7 @@ export interface HelperParam {
   options: Record<string, any>;
   /** Trimmed block content for block helpers; `undefined` for inline helpers. */
   children?: string;
-}
-
-/** Read-only rendering context passed to every custom helper. */
-export interface HelperContext {
-  /** Merged scope of the Section being rendered. Read-only: state changes belong in section module hooks. */
+  /** Merged scope of the Section being rendered — also bound as the helper's `this`. Read-only: state changes belong in section module hooks. */
   scope: Readonly<Record<string, unknown>>;
   /** Output format of the active adapter. */
   format: OutputFormat;
@@ -71,11 +71,18 @@ export type HelperOutput =
 /**
  * A custom Handlebars helper.
  *
+ * Invoked with the merged scope of the Section being rendered bound as `this`
+ * — the same read-only object as {@link HelperParam.scope} — so helpers
+ * declared with `function` or method shorthand can use `this` directly. The
+ * host environment (from `PlayOptions.env`) is the second argument.
+ *
  * Runs synchronously — returning a promise renders as `[object Promise]`.
  * Anything asynchronous has to be prepared by the host or by a section module
  * hook.
  */
-export type HelperFn = (param: HelperParam, context: HelperContext) => HelperOutput;
+export interface HelperFn {
+  (this: Readonly<Record<string, unknown>>, param: HelperParam, env: Env): HelperOutput;
+}
 
 /** Custom helpers by the name templates call them by. */
 export type HelperMap = Record<string, HelperFn>;

@@ -73,25 +73,63 @@ describe("renderTemplate custom helpers", () => {
 
     render(`{{probe "a" gold=gold}}{{#probe}}inner {{name}}{{/probe}}`, { name: "N", gold: 3 }, { helpers });
 
-    expect(seen[0]).toEqual({ args: ["a"], options: { gold: 3 }, children: undefined });
-    expect(seen[1]).toEqual({ args: [], options: {}, children: "inner N" });
+    expect(seen[0].args).toEqual(["a"]);
+    expect(seen[0].options).toEqual({ gold: 3 });
+    expect(seen[0].children).toBeUndefined();
+    expect(seen[1].args).toEqual([]);
+    expect(seen[1].options).toEqual({});
+    expect(seen[1].children).toBe("inner N");
   });
 
   it("exposes the section scope, the format and an escaping function", () => {
-    let context: Parameters<HelperFn>[1] | undefined;
+    let param: HelperParam | undefined;
     const helpers: Record<string, HelperFn> = {
-      probe(_param, ctx) {
-        context = ctx;
+      probe(p) {
+        param = p;
         return "";
       },
     };
 
     render(`{{probe}}`, { name: "N" }, { adapter: "html", helpers });
 
-    expect(context?.format).toBe("html");
-    expect(context?.scope).toEqual({ name: "N" });
-    expect(Object.isFrozen(context?.scope)).toBe(true);
-    expect(context?.escape("<b>")).toBe("&lt;b&gt;");
+    expect(param?.format).toBe("html");
+    expect(param?.scope).toEqual({ name: "N" });
+    expect(Object.isFrozen(param?.scope)).toBe(true);
+    expect(param?.escape("<b>")).toBe("&lt;b&gt;");
+  });
+
+  it("binds the section scope as `this` and passes env as the second argument", () => {
+    const env = { player: "host" };
+    let self: unknown;
+    let param: HelperParam | undefined;
+    let seenEnv: unknown;
+    const helpers: Record<string, HelperFn> = {
+      probe(p, e) {
+        self = this;
+        param = p;
+        seenEnv = e;
+        return "";
+      },
+    };
+
+    render(`{{probe}}`, { name: "N" }, { helpers, env });
+
+    expect(self).toBe(param?.scope);
+    expect(seenEnv).toBe(env);
+  });
+
+  it("defaults env to an empty object", () => {
+    let seenEnv: unknown;
+    const helpers: Record<string, HelperFn> = {
+      probe(_param, env) {
+        seenEnv = env;
+        return "";
+      },
+    };
+
+    render(`{{probe}}`, {}, { helpers });
+
+    expect(seenEnv).toEqual({});
   });
 
   it("escapes returned text by default and inserts it raw on request", () => {

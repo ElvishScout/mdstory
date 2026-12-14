@@ -51,11 +51,6 @@ export type StoryDecision = { type: "end" } | { type: "continue"; data?: StoryDe
 /** Options for interactive playback. */
 export interface PlayOptions extends RenderOptions {
   /**
-   * Arbitrary host-provided objects made available to every section module
-   * hook as {@link HookParam.env}. Defaults to an empty object.
-   */
-  env?: Env;
-  /**
    * Log the current path and merged scope before each render.
    * Defaults to `window.MDSTORY.debug`; pass an explicit value to override it.
    */
@@ -297,7 +292,7 @@ export class StorySession {
   story: Story;
   /** Mutable session state (scope layers and current position). */
   data: StorySessionData;
-  /** Host-provided environment shared by all hooks during the current play loop (empty when idle; not saved). */
+  /** Host-provided environment shared by all hooks and helpers during the current play loop (empty when idle; not saved). */
   env: Env;
   /** Whether a play generator is currently live on this session. */
   private playing: boolean;
@@ -383,17 +378,18 @@ export class StorySession {
 
   /**
    * Invokes a section module hook with the section's layered scope bound as
-   * `this`, and the same scope plus the session env merged into its param.
+   * `this`, the same scope merged into its param, and the session env passed
+   * as the hook's second argument.
    */
   private invokeHook<P extends HookParam, R>(
     view: ScopeView,
-    hook: (this: Scope, param: P) => R,
-    param: Omit<P, "env" | "scope">,
+    hook: (this: Scope, param: P, env: Env) => R,
+    param: Omit<P, "scope">,
   ): R {
     const scope = view.proxy();
     // TypeScript can't verify the merged object against generic P, but `param`
     // already carries every other field of P, so the runtime shape is exact.
-    return hook.call(scope, { ...param, scope, env: this.env } as P);
+    return hook.call(scope, { ...param, scope } as P, this.env);
   }
 
   /**
@@ -447,7 +443,9 @@ export class StorySession {
       console.log("--- [debug] scope:", JSON.stringify(renderScope, null, 2));
     }
 
-    return section.render({ ...this.story.assets, ...renderScope }, options);
+    // Helpers get the session env rather than `options.env`, so hooks and
+    // helpers of one play loop share the very same object.
+    return section.render({ ...this.story.assets, ...renderScope }, { ...options, env: this.env });
   }
 
   /** Fire onLeave for a single section. */

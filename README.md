@@ -187,13 +187,13 @@ Each `<script>` block is an ES module whose default export is the **section modu
 
 | Hook      | Signature                  | When                            |
 | --------- | -------------------------- | ------------------------------- |
-| `data`    | `({ scope, env })`         | Every entry (scope reset first) |
-| `onEnter` | `({ scope, env })`         | After `data()` returns          |
-| `onLeave` | `({ scope, target, env })` | Leaving Section / story end     |
+| `data`    | `({ scope }, env)`         | Every entry (scope reset first) |
+| `onEnter` | `({ scope }, env)`         | After `data()` returns          |
+| `onLeave` | `({ scope, target }, env)` | Leaving Section / story end     |
 
 `this` is a Proxy over the scope layers — reads walk up layers to find the nearest key; writes modify the owning layer. Both `this.flags.x = true` and `this.health = 50` persist correctly. The `scope` parameter is the same object as `this`, kept for compatibility — arrow functions can't receive the `this` binding, but can destructure `scope` from the parameter instead.
 
-`env` holds host-provided objects (from `PlayOptions.env` in the library API), shared by all hooks for the duration of a play loop. It is re-supplied by the host on every play and is NOT included in save/load — never store story state in `env`; use scope variables instead. `target` is the dot-separated path of the navigation destination, or `null` if the story is ending.
+`env` is the hook's second argument and holds host-provided objects (from `PlayOptions.env` in the library API), shared by all hooks and helpers for the duration of a play loop. It is re-supplied by the host on every play and is NOT included in save/load — never store story state in `env`; use scope variables instead. `target` is the dot-separated path of the navigation destination, or `null` if the story is ending.
 
 **Example**:
 
@@ -279,9 +279,9 @@ const helpers: Record<string, HelperFn> = {
   spoiler({ children }) {
     return { text: `<span class="spoiler">${children ?? ""}</span>`, raw: true };
   },
-  choice({ args: [target] }, context) {
+  choice({ args: [target], escape }) {
     return {
-      text: `<button name="@target" value="${context.escape(target)}">Jump</button>`,
+      text: `<button name="@target" value="${escape(target)}">Jump</button>`,
       raw: true,
       navs: [{ target: target as string, text: "Jump" }],
     };
@@ -301,23 +301,20 @@ while (!step.done) {
 // player.return() stops early; use story.session() when the host needs save/load.
 ```
 
-A helper is `(param, context) => HelperOutput` and runs synchronously.
+A helper is called as `fn.call(scope, param, env)` and runs synchronously.
 
-`param`:
+`param` carries both what the template call supplied and the rendering context of the Section:
 
-| Property   | Type                  | Description                                                                           |
-| ---------- | --------------------- | ------------------------------------------------------------------------------------- |
-| `args`     | `any[]`               | Positional arguments from the template, already resolved.                             |
-| `options`  | `Record<string, any>` | Named arguments from the template hash, already resolved.                             |
-| `children` | `string \| undefined` | Block content already rendered with the current context, trimmed; `undefined` inline. |
+| Property   | Type                                | Description                                                                           |
+| ---------- | ----------------------------------- | ------------------------------------------------------------------------------------- |
+| `args`     | `any[]`                             | Positional arguments from the template, already resolved.                             |
+| `options`  | `Record<string, any>`               | Named arguments from the template hash, already resolved.                             |
+| `children` | `string \| undefined`               | Block content already rendered with the current context, trimmed; `undefined` inline. |
+| `scope`    | `Readonly<Record<string, unknown>>` | Merged scope of the Section being rendered — also bound as `this`. Read-only.         |
+| `format`   | `"markdown" \| "html"`              | Format of the active adapter.                                                         |
+| `escape`   | `(value: unknown) => string`        | Escapes a value for the active format.                                                |
 
-`context`:
-
-| Property | Type                                | Description                                            |
-| -------- | ----------------------------------- | ------------------------------------------------------ |
-| `scope`  | `Readonly<Record<string, unknown>>` | Merged scope of the Section being rendered. Read-only. |
-| `format` | `"markdown" \| "html"`              | Format of the active adapter.                          |
-| `escape` | `(value: unknown) => string`        | Escapes a value for the active format.                 |
+`env` is the host environment (from `PlayOptions.env`), the same object hooks receive — defaults to an empty object.
 
 `HelperOutput` is a string — escaped for the active format — or an object:
 
@@ -367,7 +364,7 @@ You carry {{coins gold}}.
 
 - Helpers are scoped like variables: a section sees its own helpers and those of its ancestors, and its own shadow an ancestor's helper of the same name. Ancestors and siblings do not see them.
 - `input`, `nav` and `linebreak` are reserved.
-- The contract is the same as for host helpers: synchronous, `(param, context) => HelperOutput`.
+- The contract is the same as for host helpers: synchronous, invoked as `fn.call(scope, param, env)`.
 - A story helper takes precedence over a host helper of the same name; host helpers fill in the names a story does not declare.
 
 ## More Resources

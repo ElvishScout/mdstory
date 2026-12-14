@@ -119,6 +119,60 @@ Some content.
 });
 
 // ---------------------------------------------------------------------------
+// StorySession env
+// ---------------------------------------------------------------------------
+
+describe("StorySession env", () => {
+  const ENV_SCRIPT = `<script>
+export default {
+  onEnter(_param, env) {
+    env.touched = true;
+  },
+  helpers: {
+    probe(_param, env) {
+      return env.touched ? "touched" : "untouched";
+    },
+  },
+};
+</script>`;
+
+  it("shares one env object between hooks and helpers of a play loop", async () => {
+    const story = await makeStory(`\
+# Start
+${ENV_SCRIPT}
+
+{{probe}}
+`);
+    const session = story.session();
+    const env: Record<string, unknown> = {};
+    let calls = 0;
+
+    const steps = await drive(session.play({ ...OPTIONS, env }), () => {
+      calls++;
+      // The root section renders first; advancing from it enters the first section.
+      return calls === 1 ? { type: "continue" as const } : { type: "end" as const };
+    });
+
+    expect(steps.at(-1)?.text).toContain("touched");
+    expect(env).toEqual({ touched: true });
+  });
+
+  it("clears the env once the play loop is over", async () => {
+    const story = await makeStory(`\
+# Start
+${SCRIPT}
+
+Some content.
+`);
+    const session = story.session();
+
+    await drive(session.play({ ...OPTIONS, env: { marker: 1 } }), () => ({ type: "end" }));
+
+    expect(session.env).toEqual({});
+  });
+});
+
+// ---------------------------------------------------------------------------
 // StorySession save / restore
 // ---------------------------------------------------------------------------
 

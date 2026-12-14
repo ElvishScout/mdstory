@@ -187,13 +187,13 @@ scope:
 
 | Hook      | 签名                       | 时机                       |
 | --------- | -------------------------- | -------------------------- |
-| `data`    | `({ scope, env })`         | 每次进入时（scope 先重置） |
-| `onEnter` | `({ scope, env })`         | `data()` 返回后            |
-| `onLeave` | `({ scope, target, env })` | 离开 Section / 故事结束时  |
+| `data`    | `({ scope }, env)`         | 每次进入时（scope 先重置） |
+| `onEnter` | `({ scope }, env)`         | `data()` 返回后            |
+| `onLeave` | `({ scope, target }, env)` | 离开 Section / 故事结束时  |
 
 `this` 是一个包裹各 scope 层的 Proxy——读取时沿层级向上查找最近的 key；写入时修改拥有该 key 的那一层。`this.flags.x = true`、`this.health = 50` 都能正确持久化。参数中的 `scope` 与 `this` 是同一个对象，为兼容性保留——箭头函数无法接收 `this` 绑定，但可以从参数中解构 `scope`。
 
-`env` 是宿主应用提供的对象（库 API 中来自 `PlayOptions.env`），在一次 play 循环期间被所有 hook 共享。它在每次 play 时由宿主重新提供，**不会**被 save/load 保存——不要用 `env` 保存故事状态，故事状态请放在 scope 变量中。`target` 是导航目标的点分路径，故事结束时为 `null`。
+`env` 是 hook 的第二个参数，是宿主应用提供的对象（库 API 中来自 `PlayOptions.env`），在一次 play 循环期间被所有 hook 与 helper 共享。它在每次 play 时由宿主重新提供，**不会**被 save/load 保存——不要用 `env` 保存故事状态，故事状态请放在 scope 变量中。`target` 是导航目标的点分路径，故事结束时为 `null`。
 
 **示例**：
 
@@ -279,9 +279,9 @@ const helpers: Record<string, HelperFn> = {
   spoiler({ children }) {
     return { text: `<span class="spoiler">${children ?? ""}</span>`, raw: true };
   },
-  choice({ args: [target] }, context) {
+  choice({ args: [target], escape }) {
     return {
-      text: `<button name="@target" value="${context.escape(target)}">Jump</button>`,
+      text: `<button name="@target" value="${escape(target)}">Jump</button>`,
       raw: true,
       navs: [{ target: target as string, text: "Jump" }],
     };
@@ -301,23 +301,20 @@ while (!step.done) {
 // player.return() 可提前停止；需要 save/load 时改用 story.session()。
 ```
 
-helper 的签名是 `(param, context) => HelperOutput`，同步执行。
+helper 以 `fn.call(scope, param, env)` 的方式调用，同步执行。
 
-`param`：
+`param` 同时包含模板调用传入的内容与当前 Section 的渲染上下文：
 
-| 属性       | 类型                  | 说明                                                       |
-| ---------- | --------------------- | ---------------------------------------------------------- |
-| `args`     | `any[]`               | 模板传入的位置参数，已求值。                               |
-| `options`  | `Record<string, any>` | 模板传入的命名参数，已求值。                               |
-| `children` | `string \| undefined` | 已按当前上下文渲染并修剪的块内容；行内调用为 `undefined`。 |
+| 属性       | 类型                                | 说明                                                       |
+| ---------- | ----------------------------------- | ---------------------------------------------------------- |
+| `args`     | `any[]`                             | 模板传入的位置参数，已求值。                               |
+| `options`  | `Record<string, any>`               | 模板传入的命名参数，已求值。                               |
+| `children` | `string \| undefined`               | 已按当前上下文渲染并修剪的块内容；行内调用为 `undefined`。 |
+| `scope`    | `Readonly<Record<string, unknown>>` | 当前 Section 合并后的 scope，同时也是 `this`，只读。       |
+| `format`   | `"markdown" \| "html"`              | 当前 adapter 的输出格式。                                  |
+| `escape`   | `(value: unknown) => string`        | 按当前格式转义一个值。                                     |
 
-`context`：
-
-| 属性     | 类型                                | 说明                                |
-| -------- | ----------------------------------- | ----------------------------------- |
-| `scope`  | `Readonly<Record<string, unknown>>` | 当前 Section 合并后的 scope，只读。 |
-| `format` | `"markdown" \| "html"`              | 当前 adapter 的输出格式。           |
-| `escape` | `(value: unknown) => string`        | 按当前格式转义一个值。              |
+`env` 是宿主环境（来自 `PlayOptions.env`），与 hook 拿到的是同一个对象，默认为空对象。
 
 `HelperOutput` 可以是字符串（按当前格式转义后插入），也可以是对象：
 
@@ -367,7 +364,7 @@ You carry {{coins gold}}.
 
 - helper 的作用域与变量一致：Section 能看到自己与祖先声明的 helper，同名时自己的遮蔽祖先的；祖先与兄弟 Section 看不到。
 - `input`、`nav`、`linebreak` 为保留名。
-- 契约与宿主 helper 相同：同步，签名为 `(param, context) => HelperOutput`。
+- 契约与宿主 helper 相同：同步，以 `fn.call(scope, param, env)` 调用。
 - 故事内的 helper 优先于宿主的同名 helper；宿主 helper 只补齐故事没有声明的名字。
 
 ## 更多资源

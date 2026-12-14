@@ -16,9 +16,9 @@ export type MaybePromise<T = void> = T | Promise<T>;
 export type Scope = Record<string, any>;
 
 /**
- * Host-provided environment objects made available to section module hooks
- * during playback. Supplied via `PlayOptions.env`; hooks may read and mutate
- * it freely, e.g. to access player services.
+ * Host-provided environment objects passed to section module hooks as their
+ * second argument during playback. Supplied via `PlayOptions.env`; hooks may
+ * read and mutate it freely, e.g. to access player services.
  *
  * `env` is provided by the host application on each play loop and is NOT
  * included in save/load — never use it to store story state; use scope

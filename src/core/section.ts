@@ -20,12 +20,6 @@ export interface HookParam {
    * Kept for compatibility — identical to the hook's `this`.
    */
   scope: Scope;
-  /**
-   * Host-provided environment objects (from {@link PlayOptions.env}), shared
-   * by all hooks for the duration of a play loop. Not included in save/load —
-   * do not use it to store story state.
-   */
-  env: Env;
 }
 
 /**
@@ -60,14 +54,19 @@ export interface LeaveHookParam extends HookParam {
  * declared with `function` or method shorthand can use `this` directly.
  * The same scope is also passed as {@link HookParam.scope} for hooks that
  * prefer destructuring the parameter (e.g. arrow functions).
+ *
+ * Every hook and every helper additionally receives the host-provided
+ * environment (from {@link PlayOptions.env}) as its second argument, shared
+ * for the duration of a play loop and not included in save/load — do not use
+ * it to store story state.
  */
 export interface SectionModule {
   /** Returns variables that take effect within this section's scope and cascade to descendants. */
-  data?: (this: Scope, param: DataHookParam) => MaybePromise<Scope | undefined>;
+  data?: (this: Scope, param: DataHookParam, env: Env) => MaybePromise<Scope | undefined>;
   /** Called when the section is entered, after `data` has been applied. */
-  onEnter?: (this: Scope, param: EnterHookParam) => MaybePromise;
+  onEnter?: (this: Scope, param: EnterHookParam, env: Env) => MaybePromise;
   /** Called when the section is left, before navigating to `target`. */
-  onLeave?: (this: Scope, param: LeaveHookParam) => MaybePromise;
+  onLeave?: (this: Scope, param: LeaveHookParam, env: Env) => MaybePromise;
   /** Custom helpers declared by this section; visible to this section and its descendants. */
   helpers?: HelperMap;
 }
