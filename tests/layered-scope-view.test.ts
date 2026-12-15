@@ -1,51 +1,51 @@
 import { describe, it, expect } from "vitest";
-import { ScopeView } from "../src/core/session.js";
+import { LayeredScopeView } from "../src/core/session.js";
 import type { Scope } from "../src/core/definitions.js";
 
-function makeView() {
+function makeView(assets?: Scope) {
   const root = { name: "root", items: [1, 2, 3] };
   const leaf = { local: "leaf" };
-  return { view: new ScopeView(["a"], [root, leaf]), root, leaf };
+  return { view: new LayeredScopeView(["a"], [root, leaf], assets), root, leaf };
 }
 
-describe("ScopeView proxies", () => {
+describe("LayeredScopeView context", () => {
   it("cascades reads and writes to the nearest owning layer", () => {
     const { view, root, leaf } = makeView();
-    const proxy = view.proxy();
+    const context = view.context();
 
-    expect(proxy.name).toBe("root");
-    expect(proxy.local).toBe("leaf");
-    expect(proxy.missing).toBeUndefined();
+    expect(context.name).toBe("root");
+    expect(context.local).toBe("leaf");
+    expect(context.missing).toBeUndefined();
 
-    proxy.name = "changed";
-    proxy.fresh = 42;
+    context.name = "changed";
+    context.fresh = 42;
 
     expect(root.name).toBe("changed");
     expect(leaf).toEqual({ local: "leaf", fresh: 42 });
   });
 
-  it("answers prototype members, so the proxy can be compared and stringified", () => {
+  it("answers prototype members, so the context can be compared and stringified", () => {
     const { view } = makeView();
-    const proxy = view.proxy();
+    const context = view.context();
 
     // Handlebars compares a block's context with the root one (`wrapProgram`)
     // and stringifies the context; both throw on a proxy that only ever
     // answers with scope values.
-    expect(1 != proxy).toBe(true);
-    expect(String(proxy)).toBe("[object Object]");
-    expect(`${proxy}`).toBe("[object Object]");
-    expect(proxy.toString).toBe(Object.prototype.toString);
+    expect(1 != context).toBe(true);
+    expect(String(context)).toBe("[object Object]");
+    expect(`${context}`).toBe("[object Object]");
+    expect(context.toString).toBe(Object.prototype.toString);
 
     // Reachable through the prototype, but never an own property.
-    expect("toString" in proxy).toBe(true);
-    expect(Object.prototype.hasOwnProperty.call(proxy, "toString")).toBe(false);
-    expect(Object.prototype.hasOwnProperty.call(proxy, "name")).toBe(true);
+    expect("toString" in context).toBe(true);
+    expect(Object.prototype.hasOwnProperty.call(context, "toString")).toBe(false);
+    expect(Object.prototype.hasOwnProperty.call(context, "name")).toBe(true);
   });
 
   it("keeps scope values ahead of assets and never writes to them", () => {
-    const { view, leaf } = makeView();
     const assets = { bg: "asset-bg", name: "asset-name" };
-    const context = view.context(assets);
+    const { view, leaf } = makeView(assets);
+    const context = view.context();
 
     expect(context.bg).toBe("asset-bg");
     expect(context.name).toBe("root");
@@ -63,28 +63,18 @@ describe("ScopeView proxies", () => {
     expect(leaf).toEqual({ local: "leaf" });
   });
 
-  it("reuses the hook proxy when there are no assets", () => {
-    const { view } = makeView();
+  it("builds each context once per view", () => {
+    const { view } = makeView({ bg: "asset-bg" });
 
-    expect(view.context()).toBe(view.proxy());
-  });
-
-  it("builds one context per view and assets object", () => {
-    const { view } = makeView();
-    const assets = { bg: "asset-bg" };
-
-    expect(view.context(assets)).toBe(view.context(assets));
-    expect(view.context(assets)).not.toBe(view.context());
-    expect(view.context({ bg: "other" })).not.toBe(view.context(assets));
+    expect(view.context()).toBe(view.context());
+    expect(view.context(false)).toBe(view.context(false));
+    expect(view.context()).not.toBe(view.context(false));
   });
 
   it("hands helpers a live read-only view of the context", () => {
-    const { view, root } = makeView();
-    const assets = { bg: "asset-bg" };
-    const readOnly = view.readOnly(assets);
+    const { view, root } = makeView({ bg: "asset-bg" });
+    const readOnly = view.context(false);
 
-    expect(readOnly).toBe(view.readOnly(assets));
-    expect(readOnly).not.toBe(view.context(assets));
     expect(readOnly.name).toBe("root");
     expect(readOnly.bg).toBe("asset-bg");
 

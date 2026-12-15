@@ -4,7 +4,7 @@ import { compileTemplate } from "../src/core/compiler.js";
 import type { RenderOptions } from "../src/core/renderer.js";
 import type { HelperFn, HelperParam, RenderAdapter } from "../src/core/adapter.js";
 import type { Scope } from "../src/core/definitions.js";
-import { ScopeView } from "../src/core/session.js";
+import { LayeredScopeView } from "../src/core/session.js";
 
 const plainAdapter: RenderAdapter = {
   format: "markdown",
@@ -75,7 +75,7 @@ describe("renderTemplate set helper", () => {
   it("writes to the layer that owns the key", () => {
     const root = { n: 1 };
     const leaf = {};
-    const view = new ScopeView(["a"], [root, leaf]);
+    const view = new LayeredScopeView(["a"], [root, leaf]);
 
     renderTemplate(compileTemplate(`{{set n=2 fresh=3}}`, "markdown"), view, { adapter: plainAdapter });
 

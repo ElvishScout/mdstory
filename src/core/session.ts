@@ -160,9 +160,6 @@ function planTransition(current: string[] | null, target: string[] | null): Tran
   return { leaves, enters };
 }
 
-/** Stand-in cache key for "no assets", so both caches are keyed by object identity. */
-const NO_ASSETS: Readonly<Scope> = Object.freeze({});
-
 /**
  * Refuses a write a read-only view must not let through.
  *
@@ -184,21 +181,25 @@ function refuseWrite(action: string, prop?: PropertyKey): never {
  * that already owns the key, or to the leaf layer when none does. The root
  * layer always exists, so a view is never empty and no write is ever dropped.
  */
-export class ScopeView {
+export class LayeredScopeView {
   /** Path of the section this view belongs to (root is `[]`). */
   readonly path: string[];
+  /**
+   * Named assets readable underneath the scope. A scope value of the same name
+   * shadows an asset; assets are never written to.
+   */
+  readonly assets: Readonly<Scope>;
   /** Layers from root to leaf. */
   private readonly layers: Scope[];
-  /** Writable render contexts, by the assets object they read underneath. */
-  private readonly contexts: WeakMap<Readonly<Scope>, Scope>;
-  /** Read-only views of those contexts, by the same key. */
-  private readonly facades: WeakMap<Readonly<Scope>, Scope>;
+  private cachedWritable: Scope | null;
+  private cachedReadOnly: Scope | null;
 
-  constructor(path: string[], layers: Scope[]) {
+  constructor(path: string[], layers: Scope[], assets?: Readonly<Scope>) {
     this.path = path;
     this.layers = layers;
-    this.contexts = new WeakMap();
-    this.facades = new WeakMap();
+    this.assets = assets ?? {};
+    this.cachedWritable = null;
+    this.cachedReadOnly = null;
   }
 
   /** Index of the nearest layer (from leaf upward) that owns `key`, or -1. */
@@ -258,50 +259,20 @@ export class ScopeView {
   }
 
   /**
-   * Proxy exposing the layered scope to hooks: reads cascade upwards, writes
-   * land in the nearest owning layer (or the leaf layer). Built once per view
-   * so every hook of one section shares the same scope object.
-   */
-  proxy(): Scope {
-    return this.context();
-  }
-
-  /**
-   * Proxy handed to Handlebars as the root context and bound as every hook's
-   * `this`: {@link proxy} with the story's assets readable underneath the
-   * scope. A scope value shadows an asset of the same name; writes and deletes
-   * always land in the scope layers, never in the assets.
+   * The render context: reads resolve scope → assets → the prototype, writes
+   * land in the scope layers. Built once per view, so the hooks of a section,
+   * the template that follows them and its helpers all read one context.
    *
-   * Built once per view and assets object, so the hooks of a section and the
-   * template that follows them share one context.
+   * `writable` is `false` for the view handed to custom helpers as `this` and
+   * as `HelperParam.scope`: reads still resolve at call time — a value written
+   * earlier in the same render is visible — but every write, delete and shape
+   * change throws.
    */
-  context(assets?: Readonly<Scope>): Scope {
-    return this.cached(this.contexts, assets, true);
-  }
-
-  /**
-   * Read-only view of the same context, handed to custom helpers as `this` and
-   * as `HelperParam.scope`.
-   *
-   * Reads resolve at call time, so a value written earlier in the same render
-   * (`{{set}}`, or a hook) is visible; writes, deletes and shape changes throw.
-   */
-  readOnly(assets?: Readonly<Scope>): Readonly<Scope> {
-    return this.cached(this.facades, assets, false);
-  }
-
-  /** The proxy of `cache` for `assets`, built on first use. */
-  private cached(
-    cache: WeakMap<Readonly<Scope>, Scope>,
-    assets: Readonly<Scope> | undefined,
-    writable: boolean,
-  ): Scope {
-    const key = assets ?? NO_ASSETS;
-    let proxy = cache.get(key);
-    if (!proxy) {
-      cache.set(key, (proxy = this.createProxy(assets, writable)));
+  context(writable: boolean = true): Scope {
+    if (writable) {
+      return (this.cachedWritable ??= this.createProxy(true));
     }
-    return proxy;
+    return (this.cachedReadOnly ??= this.createProxy(false));
   }
 
   /**
@@ -314,15 +285,15 @@ export class ScopeView {
    *
    * A read-only proxy answers every write with {@link refuseWrite}.
    */
-  private createProxy(assets: Readonly<Scope> | undefined, writable: boolean): Scope {
+  private createProxy(writable: boolean): Scope {
     const view = this;
     return new Proxy({} as Scope, {
       get(target, prop, receiver) {
         if (view.has(prop as string)) {
           return view.get(prop as string);
         }
-        if (assets && hasOwn(assets, prop)) {
-          return assets[prop as string];
+        if (hasOwn(view.assets, prop)) {
+          return view.assets[prop as string];
         }
         return Reflect.get(target, prop, receiver);
       },
@@ -334,7 +305,7 @@ export class ScopeView {
         return true;
       },
       has(target, prop) {
-        return view.has(prop as string) || (assets !== undefined && hasOwn(assets, prop)) || Reflect.has(target, prop);
+        return view.has(prop as string) || hasOwn(view.assets, prop) || Reflect.has(target, prop);
       },
       deleteProperty(_target, prop) {
         if (!writable) {
@@ -345,8 +316,7 @@ export class ScopeView {
         return true;
       },
       ownKeys() {
-        const keys = view.keys();
-        return assets ? [...new Set([...Object.keys(assets), ...keys])] : keys;
+        return [...new Set([...Object.keys(view.assets), ...view.keys()])];
       },
       getOwnPropertyDescriptor(target, prop) {
         if (view.has(prop as string)) {
@@ -357,9 +327,9 @@ export class ScopeView {
             writable,
           };
         }
-        if (assets && hasOwn(assets, prop)) {
+        if (hasOwn(view.assets, prop)) {
           // Reported as configurable because the property is not the target's own.
-          const descriptor = Reflect.getOwnPropertyDescriptor(assets, prop);
+          const descriptor = Reflect.getOwnPropertyDescriptor(view.assets, prop);
           return descriptor && { ...descriptor, configurable: true };
         }
         return Reflect.getOwnPropertyDescriptor(target, prop);
@@ -410,7 +380,7 @@ export class StorySession {
     this.playing = false;
     this.data = data ?? { scopes: {}, currentPath: null };
 
-    // Invariant: the root layer always exists, so a {@link ScopeView} is never
+    // Invariant: the root layer always exists, so a {@link LayeredScopeView} is never
     // empty and hook writes can never be dropped. A fresh session seeds it with
     // a deep copy of the story metadata, so nested objects and arrays are never
     // shared between sessions or with the story itself; a restored one keeps
@@ -424,7 +394,7 @@ export class StorySession {
   }
 
   /** Builds the layered scope view for `path`: the root layer, then every existing section layer below it. */
-  private scopeView(path: string[]): ScopeView {
+  private layeredScope(path: string[]): LayeredScopeView {
     const layers: Scope[] = [this.data.scopes[""]];
     for (let depth = 1; depth <= path.length; depth++) {
       const layer = this.data.scopes[pathToKey(path.slice(0, depth))];
@@ -432,7 +402,7 @@ export class StorySession {
         layers.push(layer);
       }
     }
-    return new ScopeView(path, layers);
+    return new LayeredScopeView(path, layers, this.story.assets);
   }
 
   /** Resolves a user-supplied target into a concrete path from root. */
@@ -456,7 +426,11 @@ export class StorySession {
    * Normalises a {@link StoryDecision} into a concrete navigation decision.
    * Returns the destination path array, or `null` to end the story.
    */
-  private ingestDecision(decision: StoryDecision, renderResult: RenderResult, view: ScopeView): string[] | null {
+  private ingestDecision(
+    decision: StoryDecision,
+    renderResult: RenderResult,
+    view: LayeredScopeView,
+  ): string[] | null {
     if (decision.type === "end") {
       return null;
     } else if (decision.type !== "continue") {
@@ -494,11 +468,11 @@ export class StorySession {
    * Reads resolve scope → assets; writes land in the scope layers.
    */
   private invokeHook<P extends HookParam, R>(
-    view: ScopeView,
+    view: LayeredScopeView,
     hook: (this: Scope, param: P, env: Env) => R,
     param: Omit<P, "scope">,
   ): R {
-    const scope = view.context(this.story.assets);
+    const scope = view.context();
     // TypeScript can't verify the merged object against generic P, but `param`
     // already carries every other field of P, so the runtime shape is exact.
     return hook.call(scope, { ...param, scope } as P, this.env);
@@ -511,7 +485,7 @@ export class StorySession {
    * Returns the section's scope view, so the enter that follows renders and
    * ingests input through the very same layers.
    */
-  private async initSection(path: string[]): Promise<ScopeView> {
+  private async initSection(path: string[]): Promise<LayeredScopeView> {
     const pathKey = pathToKey(path);
     const section = this.story.root.walk(path);
     if (section && pathKey !== "") {
@@ -520,7 +494,7 @@ export class StorySession {
       this.data.scopes[pathKey] = {};
     }
 
-    const view = this.scopeView(path);
+    const view = this.layeredScope(path);
     if (!section) {
       return view;
     }
@@ -543,7 +517,7 @@ export class StorySession {
    * Renders a section.  Returns `null` when the path resolves to no section.
    * The rendered result is what the play loop yields to the host.
    */
-  private renderSection<E extends Env>(view: ScopeView, options: PlayOptions<E>): RenderResult | null {
+  private renderSection<E extends Env>(view: LayeredScopeView, options: PlayOptions<E>): RenderResult | null {
     const section = this.story.root.walk(view.path);
     if (!section) {
       return null;
@@ -556,15 +530,16 @@ export class StorySession {
     }
 
     // Helpers get the session env rather than `options.env`, so hooks and
-    // helpers of one play loop share the very same object.
-    return section.render(view, { ...options, env: this.env as E, assets: this.story.assets });
+    // helpers of one play loop share the very same object. The view already
+    // carries the story's assets.
+    return section.render(view, { ...options, env: this.env as E });
   }
 
   /** Fire onLeave for a single section. */
   private async leaveSection(path: string[], targetPath: string[] | null): Promise<void> {
     const section = this.story.root.walk(path);
     if (section?.module.onLeave) {
-      await this.invokeHook(this.scopeView(path), section.module.onLeave, {
+      await this.invokeHook(this.layeredScope(path), section.module.onLeave, {
         target: targetPath ? pathToKey(targetPath) : null,
       });
     }
@@ -619,7 +594,7 @@ export class StorySession {
           continue;
         }
         this.data.currentPath = pathToKey(nextPath);
-        const view = resumePath !== null ? this.scopeView(nextPath) : await this.initSection(nextPath);
+        const view = resumePath !== null ? this.layeredScope(nextPath) : await this.initSection(nextPath);
         resumePath = null;
 
         const renderResult = this.renderSection(view, options);

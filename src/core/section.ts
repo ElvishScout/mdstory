@@ -2,7 +2,7 @@ import type { Env, MaybePromise, Scope } from "./definitions.js";
 import type { HelperMap } from "./adapter.js";
 import { renderTemplate } from "./renderer.js";
 import type { RenderOptions, RenderResult } from "./renderer.js";
-import type { ScopeView } from "./session.js";
+import type { LayeredScopeView } from "./session.js";
 import type { CompiledSection, CompiledTemplate } from "./compiler.js";
 import { mergeScripts } from "../utils/index.js";
 
@@ -158,7 +158,7 @@ export class Section {
   }
 
   /** Renders the section template with the given scope and render options. */
-  render<E extends Env = Env>(view: ScopeView | Scope, options: RenderOptions<E> = {}): RenderResult {
+  render<E extends Env = Env>(view: LayeredScopeView | Scope, options: RenderOptions<E> = {}): RenderResult {
     return renderTemplate(this.template, view, {
       ...options,
       helpers: { ...options.helpers, ...this.visibleHelpers() },

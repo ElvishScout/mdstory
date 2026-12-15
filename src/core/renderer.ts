@@ -16,7 +16,7 @@ import {
   type OutputFormat,
   type RenderAdapter,
 } from "./adapter.js";
-import { ScopeView } from "./session.js";
+import { LayeredScopeView } from "./session.js";
 
 // The package ships types for `handlebars/runtime` only, while Node's ESM
 // resolver needs the `.js` extension to find the file at all.
@@ -34,6 +34,9 @@ export interface RenderOptions<E extends Env = Env> {
   /**
    * Named assets readable underneath the scope while rendering; a scope value
    * of the same name shadows the asset. Read-only: writes land in the scope.
+   *
+   * Used when a plain scope object is passed; a {@link LayeredScopeView} carries its
+   * own assets.
    */
   assets?: Readonly<Scope>;
   /**
@@ -157,7 +160,7 @@ function missingExpression(...rawArgs: unknown[]): undefined {
  * structured data, record it for the session, and delegate the markup to the
  * adapter's controls.
  */
-function builtinHelpers(view: ScopeView, collectors: Collectors, adapter: RenderAdapter): HelperDeclareSpec {
+function builtinHelpers(view: LayeredScopeView, collectors: Collectors, adapter: RenderAdapter): HelperDeclareSpec {
   const { controls } = adapter;
   const { inputs, navs } = collectors;
   return {
@@ -203,10 +206,10 @@ function builtinHelpers(view: ScopeView, collectors: Collectors, adapter: Render
  * @throws If a custom helper shadows a built-in name.
  */
 function customHelpers<E extends Env>(
-  view: ScopeView,
+  view: LayeredScopeView,
   collectors: Collectors,
   adapter: RenderAdapter,
-  options: Pick<RenderOptions<E>, "helpers" | "env" | "assets">,
+  options: Pick<RenderOptions<E>, "helpers" | "env">,
 ): HelperDeclareSpec {
   const spec: HelperDeclareSpec = {};
   const { inputs, navs } = collectors;
@@ -215,7 +218,7 @@ function customHelpers<E extends Env>(
   // A live read-only view of the render context: reads resolve scope → assets
   // when the helper runs, so a value written earlier in the same render is
   // visible, and every write is refused.
-  const scope = view.readOnly(options.assets);
+  const scope = view.context(false);
   const escape = adapter.format === "html" ? escapeHtml : escapeMarkdown;
 
   assertHelperNames(options.helpers);
@@ -302,7 +305,7 @@ function dropEmptyBlocks(html: string): string {
  * both visible to the expressions that follow and kept in the scope layers —
  * one write, no snapshot to keep in sync. Custom helpers read the same context
  * through a read-only view. A plain scope object is accepted as a single-layer
- * view.
+ * view over `options.assets`.
  *
  * The parser already rendered Markdown and baked in the escaping, so nothing
  * is post-processed here beyond dropping link targets Markdown never got to
@@ -312,7 +315,7 @@ function dropEmptyBlocks(html: string): string {
  */
 export function renderTemplate<E extends Env = Env>(
   template: CompiledTemplate,
-  view: ScopeView | Scope,
+  view: LayeredScopeView | Scope,
   options: RenderOptions<E> = {},
 ): RenderResult {
   // Resolved once: the format check, the built-in controls and the custom
@@ -325,17 +328,17 @@ export function renderTemplate<E extends Env = Env>(
     );
   }
 
-  const scopeView = view instanceof ScopeView ? view : new ScopeView([], [view]);
+  const layered = view instanceof LayeredScopeView ? view : new LayeredScopeView([], [view], options.assets);
   const collectors: Collectors = { inputs: [], navs: [] };
 
   const helpers: HelperDeclareSpec = {
-    ...builtinHelpers(scopeView, collectors, adapter),
-    ...customHelpers<E>(scopeView, collectors, adapter, options),
+    ...builtinHelpers(layered, collectors, adapter),
+    ...customHelpers<E>(layered, collectors, adapter, options),
     // Handlebars' hook for an unregistered helper or an unknown variable.
     helperMissing: missingExpression,
   };
 
-  const rendered = resolveDelegate(template)(scopeView.context(options.assets), { helpers });
+  const rendered = resolveDelegate(template)(layered.context(), { helpers });
   const text = adapter.format === "html" ? dropEmptyBlocks(sanitizeUrls(rendered)) : rendered;
 
   return { text, ...collectors };
