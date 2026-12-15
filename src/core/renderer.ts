@@ -16,6 +16,7 @@ import {
   type OutputFormat,
   type RenderAdapter,
 } from "./adapter.js";
+import { ScopeView } from "./session.js";
 
 // The package ships types for `handlebars/runtime` only, while Node's ESM
 // resolver needs the `.js` extension to find the file at all.
@@ -27,9 +28,14 @@ export interface RenderOptions<E extends Env = Env> {
   adapter?: OutputFormat | RenderAdapter;
   /**
    * Custom Handlebars helpers available to every template.
-   * Names must not collide with the built-in `input`, `nav` and `linebreak` helpers.
+   * Names must not collide with the built-in `set`, `input`, `nav` and `linebreak` helpers.
    */
   helpers?: HelperMap<E>;
+  /**
+   * Named assets readable underneath the scope while rendering; a scope value
+   * of the same name shadows the asset. Read-only: writes land in the scope.
+   */
+  assets?: Readonly<Scope>;
   /**
    * Arbitrary host-provided objects passed to every custom helper as its
    * second argument. Defaults to an empty object.
@@ -61,11 +67,25 @@ function toText(value: unknown): string {
   return value === null || value === undefined ? "" : String(value);
 }
 
+/** The escaping function of each output format. */
+function escapeHtml(value: unknown): string {
+  return Handlebars.escapeExpression(toText(value));
+}
+
+function escapeMarkdown(value: unknown): string {
+  return toText(value);
+}
+
 /** What a single template call supplies to a helper. */
 type HelperCall = Pick<HelperParam, "args" | "options" | "children" | "otherwise">;
 
-/** What every helper call of one render shares: the Section's rendering context. */
-type HelperBase = Omit<HelperParam, keyof HelperCall>;
+/** What the helpers of one render record into. */
+interface Collectors {
+  /** Input fields collected during the render. */
+  inputs: InputField[];
+  /** Navigation choices collected during the render. */
+  navs: NavChoice[];
+}
 
 /**
  * Wraps one block program into a thunk: lazy, so the helper decides which
@@ -94,42 +114,13 @@ function readCall(rawArgs: unknown[], context: unknown): HelperCall {
   };
 }
 
-/**
- * Registers the built-in control helpers. Each one parses the template call
- * into structured data, records it for the session, and delegates the markup
- * to the adapter's controls.
- */
-function builtinHelpers(adapter: RenderAdapter, inputs: InputField[], navs: NavChoice[]): HelperDeclareSpec {
-  return {
-    input(...rawArgs: unknown[]) {
-      const param = readCall(rawArgs, this);
-      const entry = Object.entries(param.options)[0];
-      if (!entry) {
-        return new Handlebars.SafeString("");
-      }
-      const [name, value] = entry;
-      const field: InputField = { name, type: (param.args[0] as InputType | undefined) ?? "string", value };
-      inputs.push(field);
-      return new Handlebars.SafeString(adapter.controls.input(field));
-    },
-    nav(...rawArgs: unknown[]) {
-      const param = readCall(rawArgs, this);
-      const choice: NavChoice = {
-        target: (param.args[0] as string | undefined) ?? null,
-        text: param.children?.() ?? "",
-      };
-      navs.push(choice);
-      return new Handlebars.SafeString(adapter.controls.nav(choice));
-    },
-    linebreak(...rawArgs: unknown[]) {
-      const param = readCall(rawArgs, this);
-      return new Handlebars.SafeString(adapter.controls.linebreak((param.args[0] as number | undefined) ?? 1));
-    },
-  };
-}
-
 /** Applies a custom helper's return value and records what it contributes. */
-function applyOutput(output: HelperOutput, param: HelperParam, inputs: InputField[], navs: NavChoice[]): string {
+function applyOutput(
+  output: Exclude<HelperOutput, undefined>,
+  param: HelperParam,
+  inputs: InputField[],
+  navs: NavChoice[],
+): string {
   if (typeof output === "string") {
     return param.escape(output);
   }
@@ -160,20 +151,82 @@ function missingExpression(...rawArgs: unknown[]): undefined {
   return undefined;
 }
 
-/** Registers the host-supplied custom helpers. */
+/**
+ * Declares the built-in helpers. Each one parses the template call: `set`
+ * writes its hash entries into the view, while the controls turn the call into
+ * structured data, record it for the session, and delegate the markup to the
+ * adapter's controls.
+ */
+function builtinHelpers(view: ScopeView, collectors: Collectors, adapter: RenderAdapter): HelperDeclareSpec {
+  const { controls } = adapter;
+  const { inputs, navs } = collectors;
+  return {
+    set(...rawArgs: unknown[]) {
+      const param = readCall(rawArgs, this);
+      for (const [name, value] of Object.entries(param.options)) {
+        // One write: the root context reads through the view, so the
+        // expressions that follow already see the value, and the layer that
+        // owns the key keeps it for the rest of the session.
+        view.set(name, value);
+      }
+    },
+    input(...rawArgs: unknown[]) {
+      const param = readCall(rawArgs, this);
+      const entry = Object.entries(param.options)[0];
+      if (!entry) {
+        return;
+      }
+      const [name, value] = entry;
+      const field: InputField = { name, type: (param.args[0] as InputType | undefined) ?? "string", value };
+      inputs.push(field);
+      return new Handlebars.SafeString(controls.input(field));
+    },
+    nav(...rawArgs: unknown[]) {
+      const param = readCall(rawArgs, this);
+      const choice: NavChoice = {
+        target: (param.args[0] as string | undefined) ?? null,
+        text: param.children?.() ?? "",
+      };
+      navs.push(choice);
+      return new Handlebars.SafeString(controls.nav(choice));
+    },
+    linebreak(...rawArgs: unknown[]) {
+      const param = readCall(rawArgs, this);
+      return new Handlebars.SafeString(controls.linebreak((param.args[0] as number | undefined) ?? 1));
+    },
+  };
+}
+
+/**
+ * Declares the host-supplied custom helpers.
+ *
+ * @throws If a custom helper shadows a built-in name.
+ */
 function customHelpers<E extends Env>(
-  helpers: HelperMap<E> | undefined,
-  base: HelperBase,
-  env: E,
-  inputs: InputField[],
-  navs: NavChoice[],
+  view: ScopeView,
+  collectors: Collectors,
+  adapter: RenderAdapter,
+  options: Pick<RenderOptions<E>, "helpers" | "env" | "assets">,
 ): HelperDeclareSpec {
   const spec: HelperDeclareSpec = {};
-  assertHelperNames(helpers);
-  for (const [name, fn] of Object.entries(helpers ?? {})) {
+  const { inputs, navs } = collectors;
+  // Without an env the helpers get an empty object, which no host-specific `E` can satisfy.
+  const env = options.env ?? ({} as E);
+  // A live read-only view of the render context: reads resolve scope → assets
+  // when the helper runs, so a value written earlier in the same render is
+  // visible, and every write is refused.
+  const scope = view.readOnly(options.assets);
+  const escape = adapter.format === "html" ? escapeHtml : escapeMarkdown;
+
+  assertHelperNames(options.helpers);
+  for (const [name, fn] of Object.entries(options.helpers ?? {})) {
     spec[name] = function (this: unknown, ...rawArgs: unknown[]) {
-      const param: HelperParam = { ...readCall(rawArgs, this), ...base };
-      return new Handlebars.SafeString(applyOutput(fn.call(param.scope, param, env), param, inputs, navs));
+      const param: HelperParam = { ...readCall(rawArgs, this), scope, format: adapter.format, escape };
+      const output = fn.call(scope, param, env);
+      if (output === undefined) {
+        return;
+      }
+      return new Handlebars.SafeString(applyOutput(output, param, inputs, navs));
     };
   }
   return spec;
@@ -245,6 +298,12 @@ function dropEmptyBlocks(html: string): string {
  * host-supplied custom helpers, and returns the rendered text with the
  * collected fields and choices.
  *
+ * The root context is the view's proxy, so a value written while rendering is
+ * both visible to the expressions that follow and kept in the scope layers —
+ * one write, no snapshot to keep in sync. Custom helpers read the same context
+ * through a read-only view. A plain scope object is accepted as a single-layer
+ * view.
+ *
  * The parser already rendered Markdown and baked in the escaping, so nothing
  * is post-processed here beyond dropping link targets Markdown never got to
  * validate.
@@ -253,9 +312,11 @@ function dropEmptyBlocks(html: string): string {
  */
 export function renderTemplate<E extends Env = Env>(
   template: CompiledTemplate,
-  scope: Scope,
+  view: ScopeView | Scope,
   options: RenderOptions<E> = {},
 ): RenderResult {
+  // Resolved once: the format check, the built-in controls and the custom
+  // helpers all have to agree on the very same adapter.
   const adapter = resolveAdapter(options.adapter);
   if (adapter.format !== template.format) {
     throw new Error(
@@ -264,25 +325,18 @@ export function renderTemplate<E extends Env = Env>(
     );
   }
 
-  const inputs: InputField[] = [];
-  const navs: NavChoice[] = [];
-
-  const base: HelperBase = {
-    scope: Object.freeze({ ...scope }),
-    format: adapter.format,
-    escape: (value) => (adapter.format === "html" ? Handlebars.escapeExpression(toText(value)) : toText(value)),
-  };
+  const scopeView = view instanceof ScopeView ? view : new ScopeView([], [view]);
+  const collectors: Collectors = { inputs: [], navs: [] };
 
   const helpers: HelperDeclareSpec = {
-    ...builtinHelpers(adapter, inputs, navs),
-    // Without an env the helpers get an empty object, which no host-specific `E` can satisfy.
-    ...customHelpers(options.helpers, base, (options.env ?? {}) as E, inputs, navs),
+    ...builtinHelpers(scopeView, collectors, adapter),
+    ...customHelpers<E>(scopeView, collectors, adapter, options),
     // Handlebars' hook for an unregistered helper or an unknown variable.
     helperMissing: missingExpression,
   };
 
-  const rendered = resolveDelegate(template)(scope, { helpers });
+  const rendered = resolveDelegate(template)(scopeView.context(options.assets), { helpers });
   const text = adapter.format === "html" ? dropEmptyBlocks(sanitizeUrls(rendered)) : rendered;
 
-  return { text, inputs, navs };
+  return { text, ...collectors };
 }

@@ -88,7 +88,7 @@ function parseFormData(formData: FormData, { inputs }: Pick<RenderResult, "input
   return { target, inputs: parsedInputs };
 }
 
-const hasOwn = (obj: object, key: string): boolean => Object.prototype.hasOwnProperty.call(obj, key);
+const hasOwn = (obj: object, key: PropertyKey): boolean => Object.prototype.hasOwnProperty.call(obj, key);
 
 /** Length of the longest common prefix between two string arrays. */
 function commonPrefixLength(a: string[], b: string[]): number {
@@ -160,6 +160,23 @@ function planTransition(current: string[] | null, target: string[] | null): Tran
   return { leaves, enters };
 }
 
+/** Stand-in cache key for "no assets", so both caches are keyed by object identity. */
+const NO_ASSETS: Readonly<Scope> = Object.freeze({});
+
+/**
+ * Refuses a write a read-only view must not let through.
+ *
+ * Custom helpers read the render context through a read-only view: state
+ * changes belong in section module hooks or in the built-in `{{set}}` helper.
+ */
+function refuseWrite(action: string, prop?: PropertyKey): never {
+  const key = prop === undefined ? "" : ` ("${String(prop)}")`;
+  throw new TypeError(
+    `Custom helpers cannot ${action} the render scope${key} — ` +
+      `state changes belong in section module hooks or {{set}}.`,
+  );
+}
+
 /**
  * Layered view over the scope layers from the root down to one section.
  *
@@ -167,17 +184,21 @@ function planTransition(current: string[] | null, target: string[] | null): Tran
  * that already owns the key, or to the leaf layer when none does. The root
  * layer always exists, so a view is never empty and no write is ever dropped.
  */
-class ScopeView {
+export class ScopeView {
   /** Path of the section this view belongs to (root is `[]`). */
   readonly path: string[];
   /** Layers from root to leaf. */
   private readonly layers: Scope[];
-  private cachedProxy: Scope | null;
+  /** Writable render contexts, by the assets object they read underneath. */
+  private readonly contexts: WeakMap<Readonly<Scope>, Scope>;
+  /** Read-only views of those contexts, by the same key. */
+  private readonly facades: WeakMap<Readonly<Scope>, Scope>;
 
   constructor(path: string[], layers: Scope[]) {
     this.path = path;
     this.layers = layers;
-    this.cachedProxy = null;
+    this.contexts = new WeakMap();
+    this.facades = new WeakMap();
   }
 
   /** Index of the nearest layer (from leaf upward) that owns `key`, or -1. */
@@ -227,7 +248,7 @@ class ScopeView {
     return [...keys];
   }
 
-  /** Flat merged object for Handlebars rendering (not a proxy). */
+  /** Flat merged snapshot of every layer — for logging and read-only copies, not for rendering. */
   flat(): Scope {
     const result: Scope = {};
     for (const layer of this.layers) {
@@ -242,40 +263,126 @@ class ScopeView {
    * so every hook of one section shares the same scope object.
    */
   proxy(): Scope {
-    if (this.cachedProxy) {
-      return this.cachedProxy;
+    return this.context();
+  }
+
+  /**
+   * Proxy handed to Handlebars as the root context and bound as every hook's
+   * `this`: {@link proxy} with the story's assets readable underneath the
+   * scope. A scope value shadows an asset of the same name; writes and deletes
+   * always land in the scope layers, never in the assets.
+   *
+   * Built once per view and assets object, so the hooks of a section and the
+   * template that follows them share one context.
+   */
+  context(assets?: Readonly<Scope>): Scope {
+    return this.cached(this.contexts, assets, true);
+  }
+
+  /**
+   * Read-only view of the same context, handed to custom helpers as `this` and
+   * as `HelperParam.scope`.
+   *
+   * Reads resolve at call time, so a value written earlier in the same render
+   * (`{{set}}`, or a hook) is visible; writes, deletes and shape changes throw.
+   */
+  readOnly(assets?: Readonly<Scope>): Readonly<Scope> {
+    return this.cached(this.facades, assets, false);
+  }
+
+  /** The proxy of `cache` for `assets`, built on first use. */
+  private cached(
+    cache: WeakMap<Readonly<Scope>, Scope>,
+    assets: Readonly<Scope> | undefined,
+    writable: boolean,
+  ): Scope {
+    const key = assets ?? NO_ASSETS;
+    let proxy = cache.get(key);
+    if (!proxy) {
+      cache.set(key, (proxy = this.createProxy(assets, writable)));
     }
+    return proxy;
+  }
+
+  /**
+   * Reads resolve scope → assets → the target's prototype. The prototype
+   * fallback keeps `toString`, `valueOf` and `Symbol.toPrimitive` reachable,
+   * so the proxy behaves like any other context object: Handlebars compares
+   * it with primitives (`context != depths[0]` in `wrapProgram`) and
+   * stringifies it (`{{this}}`), and both would throw on a proxy that only
+   * ever answered with scope values.
+   *
+   * A read-only proxy answers every write with {@link refuseWrite}.
+   */
+  private createProxy(assets: Readonly<Scope> | undefined, writable: boolean): Scope {
     const view = this;
-    return (this.cachedProxy = new Proxy({} as Scope, {
-      get(_target, prop) {
-        return view.get(prop as string);
+    return new Proxy({} as Scope, {
+      get(target, prop, receiver) {
+        if (view.has(prop as string)) {
+          return view.get(prop as string);
+        }
+        if (assets && hasOwn(assets, prop)) {
+          return assets[prop as string];
+        }
+        return Reflect.get(target, prop, receiver);
       },
       set(_target, prop, value) {
+        if (!writable) {
+          refuseWrite("write to", prop);
+        }
         view.set(prop as string, value);
         return true;
       },
-      has(_target, prop) {
-        return view.has(prop as string);
+      has(target, prop) {
+        return view.has(prop as string) || (assets !== undefined && hasOwn(assets, prop)) || Reflect.has(target, prop);
       },
       deleteProperty(_target, prop) {
+        if (!writable) {
+          refuseWrite("delete from", prop);
+        }
+        // Deleting an asset-only key is a no-op: assets are read-only.
         view.delete(prop as string);
         return true;
       },
       ownKeys() {
-        return view.keys();
+        const keys = view.keys();
+        return assets ? [...new Set([...Object.keys(assets), ...keys])] : keys;
       },
-      getOwnPropertyDescriptor(_target, prop) {
-        if (!view.has(prop as string)) {
-          return undefined;
+      getOwnPropertyDescriptor(target, prop) {
+        if (view.has(prop as string)) {
+          return {
+            configurable: true,
+            enumerable: true,
+            value: view.get(prop as string),
+            writable,
+          };
         }
-        return {
-          configurable: true,
-          enumerable: true,
-          value: view.get(prop as string),
-          writable: true,
-        };
+        if (assets && hasOwn(assets, prop)) {
+          // Reported as configurable because the property is not the target's own.
+          const descriptor = Reflect.getOwnPropertyDescriptor(assets, prop);
+          return descriptor && { ...descriptor, configurable: true };
+        }
+        return Reflect.getOwnPropertyDescriptor(target, prop);
       },
-    }));
+      defineProperty(target, prop, descriptor) {
+        if (!writable) {
+          refuseWrite("define a property on", prop);
+        }
+        return Reflect.defineProperty(target, prop, descriptor);
+      },
+      setPrototypeOf(target, proto) {
+        if (!writable) {
+          refuseWrite("change the prototype of");
+        }
+        return Reflect.setPrototypeOf(target, proto);
+      },
+      preventExtensions(target) {
+        if (!writable) {
+          refuseWrite("seal or freeze");
+        }
+        return Reflect.preventExtensions(target);
+      },
+    });
   }
 }
 
@@ -379,16 +486,19 @@ export class StorySession {
   }
 
   /**
-   * Invokes a section module hook with the section's layered scope bound as
-   * `this`, the same scope merged into its param, and the session env passed
-   * as the hook's second argument.
+   * Invokes a section module hook with the section's render context bound as
+   * `this` — the very object the section's template renders against — the same
+   * context merged into its param, and the session env passed as the hook's
+   * second argument.
+   *
+   * Reads resolve scope → assets; writes land in the scope layers.
    */
   private invokeHook<P extends HookParam, R>(
     view: ScopeView,
     hook: (this: Scope, param: P, env: Env) => R,
     param: Omit<P, "scope">,
   ): R {
-    const scope = view.proxy();
+    const scope = view.context(this.story.assets);
     // TypeScript can't verify the merged object against generic P, but `param`
     // already carries every other field of P, so the runtime shape is exact.
     return hook.call(scope, { ...param, scope } as P, this.env);
@@ -447,7 +557,7 @@ export class StorySession {
 
     // Helpers get the session env rather than `options.env`, so hooks and
     // helpers of one play loop share the very same object.
-    return section.render({ ...this.story.assets, ...renderScope }, { ...options, env: this.env as E });
+    return section.render(view, { ...options, env: this.env as E, assets: this.story.assets });
   }
 
   /** Fire onLeave for a single section. */

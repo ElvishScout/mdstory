@@ -104,15 +104,15 @@ export default {
 </script>
 ```
 
-Helpers are scoped like variables: a Section sees its own helpers and those of its ancestors, and its own shadow an ancestor's helper of the same name. Ancestors and siblings do not see them. `input`, `nav` and `linebreak` are reserved. A story helper also shadows a host helper of the same name.
+Helpers are scoped like variables: a Section sees its own helpers and those of its ancestors, and its own shadow an ancestor's helper of the same name. Ancestors and siblings do not see them. `set`, `input`, `nav` and `linebreak` are reserved. A story helper also shadows a host helper of the same name.
 
-A helper is called as `fn.call(scope, param, env)` and runs synchronously. `this` is the merged scope of the Section, also available as `param.scope`; `param` also carries `args`, `options`, `children`, `otherwise`, `format` and `escape`. `children` and `otherwise` are functions that render the block content and the `{{else}}` branch: nothing inside a branch runs until the helper calls it, each branch renders at most once, and a branch the helper never calls contributes no inputs and no navs. `env` is the host environment, the same object the hooks receive. A helper returns a string or `{ text, raw?, navs?, inputs? }`; `text` is escaped for the output format unless `raw` is `true`.
+A helper is called as `fn.call(scope, param, env)` and runs synchronously. `this` is a live read-only view of the render context (scope, then assets), also available as `param.scope`: reads happen when the helper runs, so a value written earlier in the same render (`{{set}}`) is already visible, and every write throws. `param` also carries `args`, `options`, `children`, `otherwise`, `format` and `escape`. `children` and `otherwise` are functions that render the block content and the `{{else}}` branch: nothing inside a branch runs until the helper calls it, each branch renders at most once, and a branch the helper never calls contributes no inputs and no navs. `env` is the host environment, the same object the hooks receive. A helper returns a string or `{ text, raw?, navs?, inputs? }`; `text` is escaped for the output format unless `raw` is `true`. A helper that returns nothing renders nothing.
 
 ## 3. Scope
 
 ### 3.1 Layers, reads and writes
 
-Hooks see the layered scope as `this` and as the `scope` parameter — the same object.
+Hooks see the render context as `this` and as the `scope` parameter — the same object, and the one the Section's template renders against. Reads walk up the scope layers and then fall back to the story's assets.
 
 | Operation              | Key owned by an ancestor layer | Key not owned by any layer    |
 | ---------------------- | ------------------------------ | ----------------------------- |
@@ -240,9 +240,12 @@ Templates use standard Handlebars: an undefined variable renders as empty and co
 
 | Helper                         | Purpose                                  |
 | ------------------------------ | ---------------------------------------- |
+| `{{set name=value}}`           | writes scope variables, renders nothing  |
 | `{{#nav target}}label{{/nav}}` | navigation choice                        |
 | `{{input type name=default}}`  | reader input field                       |
 | `{{linebreak N}}`              | `N` line breaks, one when `N` is omitted |
+
+`{{set}}` takes any number of `name=value` pairs and writes each one while the Section renders: the expressions that follow it already see the new value, and so do the helpers that run afterwards. A write lands in the layer that already owns the key, or in the Section's own layer otherwise — the same rule hooks follow (§3.1).
 
 A host can register extra helpers — the default web page adds `{{embed}}` — and a story can declare its own in a `<script>` block (§2.3).
 
@@ -273,7 +276,7 @@ assets:
   bg: "./img/bg.png"
 ```
 
-A plain string infers its MIME type from the file extension. Every asset URL is normalized the same way an `!include` target is: a URL that carries a scheme (`https:`, `data:`, …) stays a URL, while a path — relative or starting at a root — is resolved against the story file. Assets exist in the render scope only: templates read `{{map.url}}` and `{{map.mime}}`, hooks do not see them, and a scope variable of the same name takes precedence.
+A plain string infers its MIME type from the file extension. Every asset URL is normalized the same way an `!include` target is: a URL that carries a scheme (`https:`, `data:`, …) stays a URL, while a path — relative or starting at a root — is resolved against the story file. Assets sit underneath the scope: templates read `{{map.url}}` and `{{map.mime}}`, hooks and helpers read them through the same context, a scope variable of the same name takes precedence, and nothing ever writes to an asset.
 
 ### 9.2 Styles
 

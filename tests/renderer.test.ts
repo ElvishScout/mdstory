@@ -4,6 +4,7 @@ import { compileTemplate } from "../src/core/compiler.js";
 import type { RenderOptions } from "../src/core/renderer.js";
 import type { HelperFn, HelperParam, RenderAdapter } from "../src/core/adapter.js";
 import type { Scope } from "../src/core/definitions.js";
+import { ScopeView } from "../src/core/session.js";
 
 const plainAdapter: RenderAdapter = {
   format: "markdown",
@@ -58,6 +59,43 @@ describe("renderTemplate built-in controls", () => {
 
     expect(result.inputs).toEqual([]);
     expect(result.text).toBe("");
+  });
+});
+
+describe("renderTemplate set helper", () => {
+  it("writes each hash entry into the scope and lets later expressions see it", () => {
+    const scope: Scope = { n: 1 };
+
+    const result = render(`{{set n=2 fresh="x"}}{{n}}|{{fresh}}`, scope, { adapter: plainAdapter });
+
+    expect(result.text).toBe("2|x");
+    expect(scope).toEqual({ n: 2, fresh: "x" });
+  });
+
+  it("writes to the layer that owns the key", () => {
+    const root = { n: 1 };
+    const leaf = {};
+    const view = new ScopeView(["a"], [root, leaf]);
+
+    renderTemplate(compileTemplate(`{{set n=2 fresh=3}}`, "markdown"), view, { adapter: plainAdapter });
+
+    expect(root).toEqual({ n: 2 });
+    expect(leaf).toEqual({ fresh: 3 });
+  });
+
+  it("writes to the section scope even inside a block", () => {
+    const scope: Scope = { items: [1, 2] };
+
+    const result = render(`{{#each items}}{{set last=this}}{{/each}}{{last}}`, scope, { adapter: plainAdapter });
+
+    expect(result.text).toBe("2");
+    expect(scope.last).toBe(2);
+  });
+
+  it("renders nothing", () => {
+    const result = render(`a{{set n=2}}b`, {}, { adapter: plainAdapter });
+
+    expect(result.text).toBe("ab");
   });
 });
 
@@ -147,7 +185,6 @@ describe("renderTemplate custom helpers", () => {
 
     expect(param?.format).toBe("html");
     expect(param?.scope).toEqual({ name: "N" });
-    expect(Object.isFrozen(param?.scope)).toBe(true);
     expect(param?.escape("<b>")).toBe("&lt;b&gt;");
   });
 
@@ -241,10 +278,90 @@ describe("renderTemplate custom helpers", () => {
     warn.mockRestore();
   });
 
+  it("sees a value a branch writes while the helper runs", () => {
+    const helpers: Record<string, HelperFn> = {
+      probe(p) {
+        const before = p.scope.last;
+        p.children?.();
+        return `${String(before)}>${String(p.scope.last)}`;
+      },
+    };
+
+    const result = render(`{{#probe}}{{set last=2}}{{/probe}}`, {}, { helpers });
+
+    expect(result.text).toBe("undefined>2");
+  });
+
+  it("refuses writes to the render scope from a custom helper", () => {
+    const helpers: Record<string, HelperFn> = {
+      write(p) {
+        (p.scope as Scope).name = "changed";
+        return "";
+      },
+      remove(p) {
+        delete (p.scope as Scope).name;
+        return "";
+      },
+      freeze(p) {
+        Object.freeze(p.scope);
+        return "";
+      },
+    };
+    const scope: Scope = { name: "N" };
+
+    expect(() => render(`{{write}}`, scope, { helpers })).toThrow(/cannot write to the render scope/);
+    expect(() => render(`{{remove}}`, scope, { helpers })).toThrow(/cannot delete from the render scope/);
+    expect(() => render(`{{freeze}}`, scope, { helpers })).toThrow(/cannot seal or freeze the render scope/);
+    expect(scope).toEqual({ name: "N" });
+  });
+
   it("rejects custom helpers that shadow a built-in name", () => {
-    for (const name of ["input", "nav", "linebreak"]) {
+    for (const name of ["set", "input", "nav", "linebreak"]) {
       expect(() => render(`x`, {}, { helpers: { [name]: () => "" } })).toThrow(/reserved/);
     }
+  });
+});
+
+describe("renderTemplate root context", () => {
+  it("stringifies and compares the context like any other object", () => {
+    // The root context is a proxy over the scope; Handlebars compares a
+    // block's context with it and stringifies it, which would throw on a
+    // proxy that only answered with scope values.
+    expect(render("{{this}}|{{.}}", { name: "N" }).text).toBe("[object Object]|[object Object]");
+    expect(render("{{#each items}}{{this}}:{{../name}} {{/each}}", { items: [1, 2], name: "N" }).text).toBe("1:N 2:N ");
+  });
+
+  it("lists the scope keys and keeps prototype members out of reach", () => {
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+
+    expect(render("{{#each this}}{{@key}} {{/each}}", { a: 1, b: 2 }).text).toBe("a b ");
+    expect(render("{{toString}}{{constructor}}", {}).text).toBe("");
+
+    warn.mockRestore();
+  });
+
+  it("reads assets underneath the scope and lets scope values shadow them", () => {
+    const result = render("{{bg}}|{{name}}", { name: "scope" }, { assets: { bg: "asset", name: "asset" } });
+
+    expect(result.text).toBe("asset|scope");
+  });
+
+  it("hands helpers a live read-only view of the render context", () => {
+    let param: HelperParam | undefined;
+    const helpers: Record<string, HelperFn> = {
+      probe(p) {
+        param = p;
+        return "";
+      },
+    };
+
+    const result = render(`{{set fresh="x"}}{{probe}}{{bg}}`, { name: "N" }, { helpers, assets: { bg: "asset" } });
+
+    // Helpers read what the render has written so far, assets included — the
+    // very context the template itself renders against.
+    expect(result.text).toBe("asset");
+    expect(param?.scope).toEqual({ bg: "asset", name: "N", fresh: "x" });
+    expect(param?.scope.bg).toBe("asset");
   });
 });
 

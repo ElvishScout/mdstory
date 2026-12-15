@@ -22,7 +22,11 @@ export class Story {
   metadata: Metadata;
   /** Root section of the section tree. */
   root: Section;
-  /** Named assets from metadata, spread into the render scope. */
+  /**
+   * Named assets from metadata, readable underneath the scope while rendering:
+   * a scope value of the same name shadows an asset, and assets are never
+   * written to.
+   */
   assets: Assets;
 
   /** Story title from metadata, falling back to the root section title. */

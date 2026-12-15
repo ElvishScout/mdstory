@@ -413,3 +413,40 @@ Some content.
     expect(session.save().currentPath).toBe("Start");
   });
 });
+
+// ---------------------------------------------------------------------------
+// StorySession hook context
+// ---------------------------------------------------------------------------
+
+describe("StorySession hook context", () => {
+  it("lets hooks read assets underneath the scope, through the context the template renders against", async () => {
+    const story = await makeStory(`\
+---
+assets:
+  bg: asset-bg
+  name: asset-name
+scope:
+  name: scope-name
+---
+
+<script>
+export default {
+  onEnter() {
+    this.seen = this.bg.url + "|" + this.name;
+    this.name = "hook-name";
+  },
+};
+</script>
+
+{{seen}}|{{bg.url}}|{{name}}
+`);
+
+    const steps = await drive(story.session().play(OPTIONS), () => ({ type: "end" }));
+
+    // The scope shadows the asset of the same name, and the hook write lands in
+    // the scope layer — the template that follows reads the very same context.
+    const bg = story.assets.bg.url;
+    expect(steps[0].text).toContain(`${bg}|scope-name|${bg}|hook-name`);
+    expect(story.assets.name.url).toMatch(/asset-name$/);
+  });
+});

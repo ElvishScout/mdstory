@@ -55,7 +55,12 @@ export interface HelperParam {
    * `undefined` when the block has none. Lazy, like {@link HelperParam.children}.
    */
   otherwise?: () => string;
-  /** Merged scope of the Section being rendered — also bound as the helper's `this`. Read-only: state changes belong in section module hooks. */
+  /**
+   * Live read-only view of the render context — also bound as the helper's
+   * `this`. Reads resolve scope → assets when the helper runs, so a value
+   * written earlier in the same render (`{{set}}`) is visible; writes, deletes
+   * and shape changes throw. State changes belong in section module hooks.
+   */
   scope: Readonly<Record<string, unknown>>;
   /** Output format of the active adapter. */
   format: OutputFormat;
@@ -63,7 +68,7 @@ export interface HelperParam {
   escape(value: unknown): string;
 }
 
-/** Value returned by a custom helper. */
+/** Value returned by a custom helper; `undefined` renders nothing. */
 export type HelperOutput =
   | string
   | {
@@ -75,15 +80,16 @@ export type HelperOutput =
       navs?: NavChoice[];
       /** Input fields contributed by this helper. */
       inputs?: InputField[];
-    };
+    }
+  | undefined;
 
 /**
  * A custom Handlebars helper.
  *
- * Invoked with the merged scope of the Section being rendered bound as `this`
- * — the same read-only object as {@link HelperParam.scope} — so helpers
- * declared with `function` or method shorthand can use `this` directly. The
- * host environment (from `PlayOptions.env`) is the second argument.
+ * Invoked with a read-only view of the render context bound as `this` — the
+ * same object as {@link HelperParam.scope} — so helpers declared with
+ * `function` or method shorthand can use `this` directly. The host environment
+ * (from `PlayOptions.env`) is the second argument.
  *
  * Runs synchronously — returning a promise renders as `[object Promise]`.
  * Anything asynchronous has to be prepared by the host or by a section module
@@ -104,10 +110,10 @@ export interface RenderAdapter {
   controls: Controls;
 }
 
-/** Names reserved for the built-in control helpers. */
-export const BUILTIN_HELPER_NAMES: readonly string[] = ["input", "nav", "linebreak"];
+/** Names reserved for the built-in helpers. */
+export const BUILTIN_HELPER_NAMES: readonly string[] = ["set", "input", "nav", "linebreak"];
 
-/** Throws when a custom helper map shadows one of the built-in control helpers. */
+/** Throws when a custom helper map shadows one of the built-in helpers. */
 export function assertHelperNames(helpers: Record<string, unknown> | undefined): void {
   for (const name of Object.keys(helpers ?? {})) {
     if (BUILTIN_HELPER_NAMES.includes(name)) {

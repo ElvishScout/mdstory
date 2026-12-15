@@ -2,6 +2,7 @@ import type { Env, MaybePromise, Scope } from "./definitions.js";
 import type { HelperMap } from "./adapter.js";
 import { renderTemplate } from "./renderer.js";
 import type { RenderOptions, RenderResult } from "./renderer.js";
+import type { ScopeView } from "./session.js";
 import type { CompiledSection, CompiledTemplate } from "./compiler.js";
 import { mergeScripts } from "../utils/index.js";
 
@@ -10,14 +11,16 @@ export type { CompiledSection } from "./compiler.js";
 /**
  * Parameters shared by every section module hook.
  *
- * The layered scope for the current section is available both as
+ * The render context for the current section is available both as
  * {@link HookParam.scope} and as the hook's `this` (see {@link SectionModule})
- * — both refer to the same object.
+ * — both refer to the same object, the one the section's template renders
+ * against.
  */
 export interface HookParam {
   /**
-   * Layered scope for the current section (reads cascade up to ancestors).
-   * Kept for compatibility — identical to the hook's `this`.
+   * Render context for the current section: reads cascade up the scope layers
+   * and then fall back to the story's assets. Kept for compatibility —
+   * identical to the hook's `this`.
    */
   scope: Scope;
 }
@@ -49,11 +52,12 @@ export interface LeaveHookParam extends HookParam {
  * (`data` / `onEnter` / `onLeave`) plus the custom `helpers` visible to this
  * Section and its descendants.
  *
- * Each hook is invoked with the section's layered scope bound as `this`
- * (reads cascade up to ancestors; writes go to the owning layer), so hooks
- * declared with `function` or method shorthand can use `this` directly.
- * The same scope is also passed as {@link HookParam.scope} for hooks that
- * prefer destructuring the parameter (e.g. arrow functions).
+ * Each hook is invoked with the section's render context bound as `this`
+ * (reads cascade up the scope layers, then fall back to the story's assets;
+ * writes go to the owning layer), so hooks declared with `function` or method
+ * shorthand can use `this` directly. The same context is also passed as
+ * {@link HookParam.scope} for hooks that prefer destructuring the parameter
+ * (e.g. arrow functions).
  *
  * Every hook and every helper additionally receives the host-provided
  * environment (from {@link PlayOptions.env}) as its second argument, shared
@@ -154,8 +158,8 @@ export class Section {
   }
 
   /** Renders the section template with the given scope and render options. */
-  render<E extends Env = Env>(scope: Scope, options: RenderOptions<E> = {}): RenderResult {
-    return renderTemplate(this.template, scope, {
+  render<E extends Env = Env>(view: ScopeView | Scope, options: RenderOptions<E> = {}): RenderResult {
+    return renderTemplate(this.template, view, {
       ...options,
       helpers: { ...options.helpers, ...this.visibleHelpers() },
     });

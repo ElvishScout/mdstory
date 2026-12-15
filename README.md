@@ -191,7 +191,7 @@ Each `<script>` block is an ES module whose default export is the **section modu
 | `onEnter` | `({ scope }, env)`         | After `data()` returns          |
 | `onLeave` | `({ scope, target }, env)` | Leaving Section / story end     |
 
-`this` is a Proxy over the scope layers — reads walk up layers to find the nearest key; writes modify the owning layer. Both `this.flags.x = true` and `this.health = 50` persist correctly. The `scope` parameter is the same object as `this`, kept for compatibility — arrow functions can't receive the `this` binding, but can destructure `scope` from the parameter instead.
+`this` is a Proxy over the scope layers — reads walk up layers to find the nearest key and then fall back to the story's `assets`; writes modify the owning layer. Both `this.flags.x = true` and `this.health = 50` persist correctly. The `scope` parameter is the same object as `this`, kept for compatibility — arrow functions can't receive the `this` binding, but can destructure `scope` from the parameter instead. It is also the object the Section's template renders against, so a hook and the template that follows it read one context.
 
 `env` is the hook's second argument and holds host-provided objects (from `PlayOptions.env` in the library API), shared by all hooks and helpers for the duration of a play loop. It is re-supplied by the host on every play and is NOT included in save/load — never store story state in `env`; use scope variables instead. `target` is the dot-separated path of the navigation destination, or `null` if the story is ending.
 
@@ -259,7 +259,7 @@ export default {
 Rendering is split into two independent pieces:
 
 - **Adapter** — how the built-in controls (`input`, `nav`, `linebreak`) and the surrounding Markdown become output. Pass `"markdown"`, `"html"` or your own `RenderAdapter` through `PlayOptions.adapter`; it defaults to `"markdown"`.
-- **Helpers** — extra Handlebars helpers, passed through `PlayOptions.helpers`. They are purely additive: the engine always registers the built-in three, and a custom helper that shadows one of their names is rejected.
+- **Helpers** — extra Handlebars helpers, passed through `PlayOptions.helpers`. They are purely additive: the engine always registers the four built-ins, and a custom helper that shadows one of their names is rejected.
 
 ```ts
 import { fromSource, type HelperFn, type RenderAdapter, type StoryDecision } from "@elvishscout/mdstory";
@@ -311,7 +311,7 @@ A helper is called as `fn.call(scope, param, env)` and runs synchronously.
 | `options`   | `Record<string, any>`               | Named arguments from the template hash, already resolved.                        |
 | `children`  | `(() => string) \| undefined`       | Renders the block content with the current context, trimmed; `undefined` inline. |
 | `otherwise` | `(() => string) \| undefined`       | Renders the `{{else}}` branch the same way; `undefined` when the block has none. |
-| `scope`     | `Readonly<Record<string, unknown>>` | Merged scope of the Section being rendered — also bound as `this`. Read-only.    |
+| `scope`     | `Readonly<Record<string, unknown>>` | Live read-only view of the render context (scope → assets) — also bound as `this`. |
 | `format`    | `"markdown" \| "html"`              | Format of the active adapter.                                                    |
 | `escape`    | `(value: unknown) => string`        | Escapes a value for the active format.                                           |
 
@@ -328,9 +328,9 @@ A helper is called as `fn.call(scope, param, env)` and runs synchronously.
 | `navs`   | `NavChoice[]`  | Navigation choices contributed to the session.       |
 | `inputs` | `InputField[]` | Input fields contributed to the session.             |
 
-Contributed `navs` and `inputs` reach the host and the session in every adapter; the visible control is still whatever `text` contains.
+Contributed `navs` and `inputs` reach the host and the session in every adapter; the visible control is still whatever `text` contains. A helper that returns nothing renders nothing.
 
-Helpers cannot change scope — state changes belong in hooks or `{{input}}` — and cannot be asynchronous: a returned promise renders as `[object Promise]`, so anything that has to wait must be prepared by the host or by a section module hook.
+`scope` is read live: a value written earlier in the same render (`{{set}}`, or a branch the helper itself renders) is already visible, and assets are readable underneath the scope. Helpers cannot change it — writes, deletes and shape changes throw; state changes belong in hooks, `{{input}}` or `{{set}}` — and cannot be asynchronous: a returned promise renders as `[object Promise]`, so anything that has to wait must be prepared by the host or by a section module hook.
 
 Use them in templates just like built-ins:
 
@@ -366,7 +366,7 @@ You carry {{coins gold}}.
 ```
 
 - Helpers are scoped like variables: a section sees its own helpers and those of its ancestors, and its own shadow an ancestor's helper of the same name. Ancestors and siblings do not see them.
-- `input`, `nav` and `linebreak` are reserved.
+- `set`, `input`, `nav` and `linebreak` are reserved.
 - The contract is the same as for host helpers: synchronous, invoked as `fn.call(scope, param, env)`.
 - A story helper takes precedence over a host helper of the same name; host helpers fill in the names a story does not declare.
 

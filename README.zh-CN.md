@@ -191,7 +191,7 @@ scope:
 | `onEnter` | `({ scope }, env)`         | `data()` 返回后            |
 | `onLeave` | `({ scope, target }, env)` | 离开 Section / 故事结束时  |
 
-`this` 是一个包裹各 scope 层的 Proxy——读取时沿层级向上查找最近的 key；写入时修改拥有该 key 的那一层。`this.flags.x = true`、`this.health = 50` 都能正确持久化。参数中的 `scope` 与 `this` 是同一个对象，为兼容性保留——箭头函数无法接收 `this` 绑定，但可以从参数中解构 `scope`。
+`this` 是一个包裹各 scope 层的 Proxy——读取时沿层级向上查找最近的 key，找不到再回退到故事的 `assets`；写入时修改拥有该 key 的那一层。`this.flags.x = true`、`this.health = 50` 都能正确持久化。参数中的 `scope` 与 `this` 是同一个对象，为兼容性保留——箭头函数无法接收 `this` 绑定，但可以从参数中解构 `scope`。它同时也是该 Section 模板渲染所用的根上下文，hook 与随后的模板读的是同一个对象。
 
 `env` 是 hook 的第二个参数，是宿主应用提供的对象（库 API 中来自 `PlayOptions.env`），在一次 play 循环期间被所有 hook 与 helper 共享。它在每次 play 时由宿主重新提供，**不会**被 save/load 保存——不要用 `env` 保存故事状态，故事状态请放在 scope 变量中。`target` 是导航目标的点分路径，故事结束时为 `null`。
 
@@ -259,7 +259,7 @@ export default {
 渲染拆成两个互不依赖的部分：
 
 - **Adapter**：决定内置控件（`input`、`nav`、`linebreak`）以及周围 Markdown 如何变成输出。通过 `PlayOptions.adapter` 传入 `"markdown"`、`"html"` 或自定义 `RenderAdapter`，默认为 `"markdown"`。
-- **Helper**：额外的 Handlebars helper，通过 `PlayOptions.helpers` 传入。它们只做加法：内置三个 helper 始终由引擎注册，自定义 helper 若与内置同名会被拒绝。
+- **Helper**：额外的 Handlebars helper，通过 `PlayOptions.helpers` 传入。它们只做加法：内置四个 helper 始终由引擎注册，自定义 helper 若与内置同名会被拒绝。
 
 ```ts
 import { fromSource, type HelperFn, type RenderAdapter, type StoryDecision } from "@elvishscout/mdstory";
@@ -311,7 +311,7 @@ helper 以 `fn.call(scope, param, env)` 的方式调用，同步执行。
 | `options`   | `Record<string, any>`               | 模板传入的命名参数，已求值。                               |
 | `children`  | `(() => string) \| undefined`       | 按当前上下文渲染并修剪块内容；行内调用为 `undefined`。     |
 | `otherwise` | `(() => string) \| undefined`       | 同样方式渲染 `{{else}}` 分支；没有该分支时为 `undefined`。 |
-| `scope`     | `Readonly<Record<string, unknown>>` | 当前 Section 合并后的 scope，同时也是 `this`，只读。       |
+| `scope`     | `Readonly<Record<string, unknown>>` | 渲染上下文的实时只读视图（scope → assets），同时也是 `this`。 |
 | `format`    | `"markdown" \| "html"`              | 当前 adapter 的输出格式。                                  |
 | `escape`    | `(value: unknown) => string`        | 按当前格式转义一个值。                                     |
 
@@ -328,9 +328,9 @@ helper 以 `fn.call(scope, param, env)` 的方式调用，同步执行。
 | `navs`   | `NavChoice[]`  | 交给 session 的导航选项。                   |
 | `inputs` | `InputField[]` | 交给 session 的输入字段。                   |
 
-贡献的 `navs` 与 `inputs` 在所有 adapter 下都会到达宿主与 session；可见的控件仍由 `text` 决定。
+贡献的 `navs` 与 `inputs` 在所有 adapter 下都会到达宿主与 session；可见的控件仍由 `text` 决定。helper 不返回任何值时，渲染为空。
 
-helper 不能修改 scope（状态修改属于 hook 或 `{{input}}`），也不能异步：返回 Promise 会渲染成 `[object Promise]`，需要等待的事情得由宿主或 section module 的 hook 预先完成。
+`scope` 是实时读取的：同一次渲染中更早写入的值（`{{set}}`，或 helper 自己渲染的分支）已经可见，assets 垫在 scope 之下同样可读。helper 不能修改它——写入、删除与改变对象形状都会抛错，状态修改属于 hook、`{{input}}` 或 `{{set}}`——也不能异步：返回 Promise 会渲染成 `[object Promise]`，需要等待的事情得由宿主或 section module 的 hook 预先完成。
 
 在模板中使用自定义 helper 与内置 helper 一样：
 
@@ -366,7 +366,7 @@ You carry {{coins gold}}.
 ```
 
 - helper 的作用域与变量一致：Section 能看到自己与祖先声明的 helper，同名时自己的遮蔽祖先的；祖先与兄弟 Section 看不到。
-- `input`、`nav`、`linebreak` 为保留名。
+- `set`、`input`、`nav`、`linebreak` 为保留名。
 - 契约与宿主 helper 相同：同步，以 `fn.call(scope, param, env)` 调用。
 - 故事内的 helper 优先于宿主的同名 helper；宿主 helper 只补齐故事没有声明的名字。
 
