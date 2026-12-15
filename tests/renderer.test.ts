@@ -1,4 +1,4 @@
-import { describe, it, expect } from "vitest";
+import { describe, it, expect, vi } from "vitest";
 import { renderTemplate } from "../src/core/renderer.js";
 import { compileTemplate } from "../src/core/compiler.js";
 import type { RenderOptions } from "../src/core/renderer.js";
@@ -210,6 +210,35 @@ describe("renderTemplate custom helpers", () => {
 
     expect(result.navs).toEqual([{ target: "t", text: "jump" }]);
     expect(result.inputs).toEqual([{ name: "age", type: "number", value: 18 }]);
+  });
+
+  it("ignores and reports a call to a helper nobody registered", () => {
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+
+    const result = render(`a{{unknown "x" k=1}}b{{#unknown "x"}}{{#nav "t"}}go{{/nav}}{{/unknown}}c`, {}, {});
+
+    expect(result.text).toBe("abc");
+    expect(result.navs).toEqual([]);
+    expect(result.inputs).toEqual([]);
+    expect(warn).toHaveBeenCalledWith(expect.stringContaining('Unknown helper "unknown"'));
+    warn.mockRestore();
+  });
+
+  it("ignores and reports an unknown variable", () => {
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+
+    expect(render("a{{missing}}b", {}).text).toBe("ab");
+    expect(warn).toHaveBeenCalledWith(expect.stringContaining('Unknown variable "missing"'));
+    warn.mockRestore();
+  });
+
+  it("leaves an argument-less unknown block to Handlebars' own fallback", () => {
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+
+    expect(render("{{#unknown}}x{{/unknown}}", {}).text).toBe("");
+    expect(render("{{#unknown}}x{{else}}y{{/unknown}}", {}).text).toBe("y");
+    expect(render("{{#unknown}}{{#nav \"t\"}}go{{/nav}}{{/unknown}}", {}).navs).toEqual([]);
+    warn.mockRestore();
   });
 
   it("rejects custom helpers that shadow a built-in name", () => {

@@ -62,8 +62,8 @@ ${SHOUT}
 `);
 
     expect(story.root.walk(["a", "b"])!.render({}).text).toContain("HI");
-    expect(() => story.root.walk(["a"])!.render({})).toThrow(/Missing helper/);
-    expect(() => story.root.walk(["a", "c"])!.render({})).toThrow(/Missing helper/);
+    expect(story.root.walk(["a"])!.render({}).text).not.toContain("HI");
+    expect(story.root.walk(["a", "c"])!.render({}).text).not.toContain("HI");
   });
 
   it("lets an inner section shadow an ancestor helper of the same name", async () => {

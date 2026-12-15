@@ -138,6 +138,28 @@ function applyOutput(output: HelperOutput, param: HelperParam, inputs: InputFiel
   return output.raw ? output.text : param.escape(output.text);
 }
 
+/** The options object Handlebars appends to every helper call. */
+type RawOptions = HelperOptions & { name?: string };
+
+/**
+ * Handles an expression that resolved to nothing: an unregistered helper or an
+ * unknown variable. It renders as nothing instead of failing the render, and it
+ * is reported.
+ *
+ * Handlebars routes a plain `{{value}}` through here as well, so an expression
+ * with arguments or a hash is reported as a helper and the rest as a variable.
+ */
+function missingExpression(...rawArgs: unknown[]): undefined {
+  const options = (rawArgs[rawArgs.length - 1] ?? {}) as RawOptions;
+  if (rawArgs.length > 1 || Object.keys(options.hash ?? {}).length > 0) {
+    console.warn(`Unknown helper "${options.name}" — the call was ignored.`);
+  } else {
+    console.warn(`Unknown variable "${options.name}".`);
+  }
+  // Not an empty string: blockHelperMissing would take it for a context and render the block body.
+  return undefined;
+}
+
 /** Registers the host-supplied custom helpers. */
 function customHelpers<E extends Env>(
   helpers: HelperMap<E> | undefined,
@@ -255,6 +277,8 @@ export function renderTemplate<E extends Env = Env>(
     ...builtinHelpers(adapter, inputs, navs),
     // Without an env the helpers get an empty object, which no host-specific `E` can satisfy.
     ...customHelpers(options.helpers, base, (options.env ?? {}) as E, inputs, navs),
+    // Handlebars' hook for an unregistered helper or an unknown variable.
+    helperMissing: missingExpression,
   };
 
   const rendered = resolveDelegate(template)(scope, { helpers });
