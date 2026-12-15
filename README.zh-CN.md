@@ -259,7 +259,7 @@ export default {
 渲染拆成两个互不依赖的部分：
 
 - **Adapter**：决定内置控件（`input`、`nav`、`linebreak`）以及周围 Markdown 如何变成输出。通过 `PlayOptions.adapter` 传入 `"markdown"`、`"html"` 或自定义 `RenderAdapter`，默认为 `"markdown"`。
-- **Helper**：额外的 Handlebars helper，通过 `PlayOptions.helpers` 传入。它们只做加法：内置四个 helper 始终由引擎注册，自定义 helper 若与内置同名会被拒绝。
+- **Helper**：额外的 Handlebars helper，通过 `PlayOptions.helpers` 传入。它们只做加法：内置五个 helper（`set`、`eval`、`input`、`nav`、`linebreak`）始终由引擎注册，自定义 helper 若与内置同名会被拒绝。
 
 ```ts
 import { fromSource, type HelperFn, type RenderAdapter, type StoryDecision } from "@elvishscout/mdstory";
@@ -366,7 +366,7 @@ You carry {{coins gold}}.
 ```
 
 - helper 的作用域与变量一致：Section 能看到自己与祖先声明的 helper，同名时自己的遮蔽祖先的；祖先与兄弟 Section 看不到。
-- `set`、`input`、`nav`、`linebreak` 为保留名。
+- `set`、`eval`、`input`、`nav`、`linebreak` 为保留名。
 - 契约与宿主 helper 相同：同步，以 `fn.call(scope, param, env)` 调用。
 - 故事内的 helper 优先于宿主的同名 helper；宿主 helper 只补齐故事没有声明的名字。
 

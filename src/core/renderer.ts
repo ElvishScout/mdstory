@@ -28,7 +28,8 @@ export interface RenderOptions<E extends Env = Env> {
   adapter?: OutputFormat | RenderAdapter;
   /**
    * Custom Handlebars helpers available to every template.
-   * Names must not collide with the built-in `set`, `input`, `nav` and `linebreak` helpers.
+   * Names must not collide with the built-in `set`, `eval`, `input`, `nav` and
+   * `linebreak` helpers.
    */
   helpers?: HelperMap<E>;
   /**
@@ -155,10 +156,33 @@ function missingExpression(...rawArgs: unknown[]): undefined {
 }
 
 /**
+ * Compiled `{{eval}}` expressions, by source. The expressions are literals in
+ * a template, so the cache is bounded by the stories a host renders.
+ */
+const evalCache = new Map<string, (scope: Readonly<Scope>) => unknown>();
+
+/**
+ * Evaluates `expression` as a JavaScript expression against the read-only
+ * render context: every scope key is in reach by name, with the assets
+ * underneath, and an assignment inside the expression is refused by the
+ * context. An unknown name throws a `ReferenceError`, as it would in
+ * JavaScript.
+ */
+function evaluate(expression: string, scope: Readonly<Scope>): unknown {
+  let compiled = evalCache.get(expression);
+  if (!compiled) {
+    // `with` needs a sloppy-mode function, which is what `new Function` gives.
+    compiled = new Function("scope", `with (scope) return (${expression});`) as (scope: Readonly<Scope>) => unknown;
+    evalCache.set(expression, compiled);
+  }
+  return compiled(scope);
+}
+
+/**
  * Declares the built-in helpers. Each one parses the template call: `set`
- * writes its hash entries into the view, while the controls turn the call into
- * structured data, record it for the session, and delegate the markup to the
- * adapter's controls.
+ * writes its hash entries into the view, `eval` computes a value out of the
+ * context, while the controls turn the call into structured data, record it for
+ * the session, and delegate the markup to the adapter's controls.
  */
 function builtinHelpers(view: LayeredScopeView, collectors: Collectors, adapter: RenderAdapter): HelperDeclareSpec {
   const { controls } = adapter;
@@ -172,6 +196,17 @@ function builtinHelpers(view: LayeredScopeView, collectors: Collectors, adapter:
         // owns the key keeps it for the rest of the session.
         view.set(name, value);
       }
+    },
+    eval(...rawArgs: unknown[]) {
+      const args = rawArgs.slice(0, -1);
+      if (args.length !== 1 || typeof args[0] !== "string") {
+        throw new TypeError('{{eval}} takes one string expression, e.g. {{set total=(eval "a + b")}}.');
+      }
+      // Handlebars resolves every argument of a call before the helper runs, so
+      // an expression sees the context as it was when its own tag started: a
+      // value written by an earlier {{set}} tag, never one written by the same
+      // tag.
+      return evaluate(args[0], view.context(false));
     },
     input(...rawArgs: unknown[]) {
       const param = readCall(rawArgs, this);

@@ -171,7 +171,7 @@ ${SHOUT}
   });
 
   it("rejects reserved helper names", async () => {
-    for (const name of ["set", "input", "nav", "linebreak"]) {
+    for (const name of ["set", "eval", "input", "nav", "linebreak"]) {
       await expect(
         makeStory(`# A {#a}
 

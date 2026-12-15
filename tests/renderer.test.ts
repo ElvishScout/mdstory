@@ -99,6 +99,56 @@ describe("renderTemplate set helper", () => {
   });
 });
 
+describe("renderTemplate eval helper", () => {
+  it("computes a JavaScript expression out of the scope and writes it through set", () => {
+    const scope: Scope = { a: 1, b: 2 };
+
+    const result = render(`{{set total=(eval "a + b")}}{{total}}`, scope, { adapter: plainAdapter });
+
+    expect(result.text).toBe("3");
+    expect(scope.total).toBe(3);
+  });
+
+  it("evaluates template literals", () => {
+    const result = render("{{set d=(eval \"`${a} + ${b} = ${a + b}`\")}}{{d}}", { a: 1, b: 2 });
+
+    expect(result.text).toBe("1 + 2 = 3");
+  });
+
+  it("reads assets underneath the scope", () => {
+    const result = render(`{{set c=(eval "a + bg")}}|{{c}}`, { a: 1 }, { assets: { bg: 2 } });
+
+    expect(result.text).toBe("|3");
+  });
+
+  it("renders the value when called on its own", () => {
+    expect(render(`{{eval "a + b"}}`, { a: 1, b: 2 }).text).toBe("3");
+  });
+
+  it("sees what an earlier set tag wrote, but not what its own tag writes", () => {
+    // Handlebars resolves every argument of a call before the helper runs.
+    expect(render(`{{set a=1}}{{set b=(eval "a + 1")}}{{b}}`, {}).text).toBe("2");
+    expect(render(`{{set a=1 b=(eval "typeof a")}}|{{b}}`, {}).text).toBe("|undefined");
+  });
+
+  it("throws on an unknown name, as JavaScript does", () => {
+    expect(() => render(`{{eval "nope + 1"}}`, {})).toThrow(ReferenceError);
+  });
+
+  it("refuses to write to the scope", () => {
+    const scope: Scope = { a: 1 };
+
+    expect(() => render(`{{eval "a = 2"}}`, scope)).toThrow(/cannot write to the render scope/);
+    expect(scope).toEqual({ a: 1 });
+  });
+
+  it("takes exactly one string expression", () => {
+    expect(() => render(`{{eval}}`, {})).toThrow(/takes one string expression/);
+    expect(() => render(`{{eval "a" "b"}}`, {})).toThrow(/takes one string expression/);
+    expect(() => render(`{{eval a}}`, { a: 1 })).toThrow(/takes one string expression/);
+  });
+});
+
 describe("renderTemplate custom helpers", () => {
   it("passes resolved args, hash options and rendered block content", () => {
     const seen: HelperParam[] = [];
@@ -316,7 +366,7 @@ describe("renderTemplate custom helpers", () => {
   });
 
   it("rejects custom helpers that shadow a built-in name", () => {
-    for (const name of ["set", "input", "nav", "linebreak"]) {
+    for (const name of ["set", "eval", "input", "nav", "linebreak"]) {
       expect(() => render(`x`, {}, { helpers: { [name]: () => "" } })).toThrow(/reserved/);
     }
   });

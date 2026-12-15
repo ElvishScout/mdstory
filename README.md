@@ -259,7 +259,7 @@ export default {
 Rendering is split into two independent pieces:
 
 - **Adapter** — how the built-in controls (`input`, `nav`, `linebreak`) and the surrounding Markdown become output. Pass `"markdown"`, `"html"` or your own `RenderAdapter` through `PlayOptions.adapter`; it defaults to `"markdown"`.
-- **Helpers** — extra Handlebars helpers, passed through `PlayOptions.helpers`. They are purely additive: the engine always registers the four built-ins, and a custom helper that shadows one of their names is rejected.
+- **Helpers** — extra Handlebars helpers, passed through `PlayOptions.helpers`. They are purely additive: the engine always registers the five built-ins (`set`, `eval`, `input`, `nav`, `linebreak`), and a custom helper that shadows one of their names is rejected.
 
 ```ts
 import { fromSource, type HelperFn, type RenderAdapter, type StoryDecision } from "@elvishscout/mdstory";
@@ -366,7 +366,7 @@ You carry {{coins gold}}.
 ```
 
 - Helpers are scoped like variables: a section sees its own helpers and those of its ancestors, and its own shadow an ancestor's helper of the same name. Ancestors and siblings do not see them.
-- `set`, `input`, `nav` and `linebreak` are reserved.
+- `set`, `eval`, `input`, `nav` and `linebreak` are reserved.
 - The contract is the same as for host helpers: synchronous, invoked as `fn.call(scope, param, env)`.
 - A story helper takes precedence over a host helper of the same name; host helpers fill in the names a story does not declare.
 

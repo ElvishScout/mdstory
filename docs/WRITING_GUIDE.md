@@ -104,7 +104,7 @@ export default {
 </script>
 ```
 
-Helpers are scoped like variables: a Section sees its own helpers and those of its ancestors, and its own shadow an ancestor's helper of the same name. Ancestors and siblings do not see them. `set`, `input`, `nav` and `linebreak` are reserved. A story helper also shadows a host helper of the same name.
+Helpers are scoped like variables: a Section sees its own helpers and those of its ancestors, and its own shadow an ancestor's helper of the same name. Ancestors and siblings do not see them. `set`, `eval`, `input`, `nav` and `linebreak` are reserved. A story helper also shadows a host helper of the same name.
 
 A helper is called as `fn.call(scope, param, env)` and runs synchronously. `this` is a live read-only view of the render context (scope, then assets), also available as `param.scope`: reads happen when the helper runs, so a value written earlier in the same render (`{{set}}`) is already visible, and every write throws. `param` also carries `args`, `options`, `children`, `otherwise`, `format` and `escape`. `children` and `otherwise` are functions that render the block content and the `{{else}}` branch: nothing inside a branch runs until the helper calls it, each branch renders at most once, and a branch the helper never calls contributes no inputs and no navs. `env` is the host environment, the same object the hooks receive. A helper returns a string or `{ text, raw?, navs?, inputs? }`; `text` is escaped for the output format unless `raw` is `true`. A helper that returns nothing renders nothing.
 
@@ -238,14 +238,17 @@ Templates use standard Handlebars: an undefined variable renders as empty and co
 
 ### 7.3 Built-in helpers
 
-| Helper                         | Purpose                                  |
-| ------------------------------ | ---------------------------------------- |
-| `{{set name=value}}`           | writes scope variables, renders nothing  |
-| `{{#nav target}}label{{/nav}}` | navigation choice                        |
-| `{{input type name=default}}`  | reader input field                       |
-| `{{linebreak N}}`              | `N` line breaks, one when `N` is omitted |
+| Helper                         | Purpose                                     |
+| ------------------------------ | ------------------------------------------- |
+| `{{set name=value}}`           | writes scope variables, renders nothing     |
+| `{{eval "expr"}}`              | evaluates a JavaScript expression, renders its value |
+| `{{#nav target}}label{{/nav}}` | navigation choice                           |
+| `{{input type name=default}}`  | reader input field                          |
+| `{{linebreak N}}`              | `N` line breaks, one when `N` is omitted    |
 
 `{{set}}` takes any number of `name=value` pairs and writes each one while the Section renders: the expressions that follow it already see the new value, and so do the helpers that run afterwards. A write lands in the layer that already owns the key, or in the Section's own layer otherwise — the same rule hooks follow (§3.1).
+
+`{{eval}}` takes one string and evaluates it as a JavaScript expression against the render context: every scope variable is in reach by name, with the assets underneath. Its value is the helper's value, so `{{set total=(eval "a + b")}}` writes the sum and `{{eval "a + b"}}` renders it. The context is read-only — an expression cannot assign to a scope variable — and an unknown name throws, as it would in JavaScript. Every argument of a tag is resolved before its helper runs, so an expression sees the variables an earlier `{{set}}` tag wrote, never one its own tag writes: write `{{set a=1}}{{set b=(eval "a + 1")}}`, not `{{set a=1 b=(eval "a + 1")}}`.
 
 A host can register extra helpers — the default web page adds `{{embed}}` — and a story can declare its own in a `<script>` block (§2.3).
 

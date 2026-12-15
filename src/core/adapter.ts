@@ -111,7 +111,7 @@ export interface RenderAdapter {
 }
 
 /** Names reserved for the built-in helpers. */
-export const BUILTIN_HELPER_NAMES: readonly string[] = ["set", "input", "nav", "linebreak"];
+export const BUILTIN_HELPER_NAMES: readonly string[] = ["set", "eval", "input", "nav", "linebreak"];
 
 /** Throws when a custom helper map shadows one of the built-in helpers. */
 export function assertHelperNames(helpers: Record<string, unknown> | undefined): void {
