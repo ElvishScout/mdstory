@@ -155,7 +155,11 @@ scope:
 
 同一个父 Section 下 id 不能重复，不同父 Section 下可以相同。
 
-### 导航
+### 内置 helper
+
+引擎在所有宿主下都注册五个内置 helper：`nav`、`input`、`set`、`eval`、`linebreak`。
+
+#### 导航
 
 用 `{{#nav target}}标签{{/nav}}` 在 Section 间移动：
 
@@ -169,9 +173,9 @@ scope:
 
 无 `{{#nav}}` 的 Section 自动按深度优先前进到下一节。选中当前 Section 会先离开再重进（"刷新"）。
 
-### 输入
+#### 输入
 
-`input` 不会暂停故事；离开 Section 时所有输入与导航目标一并提交。变量自动写入拥有该 key 的最近 scope 层：
+`input` 不会暂停故事；离开 Section 时所有输入与导航目标一并提交。变量自动写入拥有该 key 的最近 scope 层，没有层拥有时写入当前 Section 的层：
 
 ```markdown
 {{input "string" name="小明"}}
@@ -180,6 +184,32 @@ scope:
 ```
 
 模板中用 `{{name}}` 引用变量。
+
+#### 赋值
+
+`{{set name=value}}` 在 Section 渲染期间写入 scope 变量，可以写多对，不渲染任何内容：
+
+```markdown
+{{set greeting="Hello"}}
+{{greeting}}，{{name}}。
+```
+
+每个 key 写入拥有它的最近 scope 层，没有层拥有时写入当前 Section 的层。这个标签之后的表达式，以及同一次渲染中后运行的 helper，读到的都是新值。
+
+#### 求值
+
+`{{eval "expr"}}` 对渲染上下文求值一个 JavaScript 表达式并渲染其结果。所有 scope 变量按名字取用，assets 垫在下面；上下文只读，未知变量名会抛错：
+
+```markdown
+{{eval "gold * 2"}}
+{{set total=(eval "gold * 2")}}
+```
+
+第二种写法通过 `{{set}}` 写入结果。一个标签的所有参数在 helper 运行前就求值完毕，所以表达式读到的是更早的 `{{set}}` 标签写入的值，而不是它自己这个标签写入的值：写成 `{{set a=1}}{{set b=(eval "a + 1")}}`。
+
+#### 换行
+
+`{{linebreak N}}` 渲染 N 个换行，省略 N 时为一个。
 
 ### Section 模块
 
@@ -305,15 +335,15 @@ helper 以 `fn.call(scope, param, env)` 的方式调用，同步执行。
 
 `param` 同时包含模板调用传入的内容与当前 Section 的渲染上下文：
 
-| 属性        | 类型                                | 说明                                                       |
-| ----------- | ----------------------------------- | ---------------------------------------------------------- |
-| `args`      | `any[]`                             | 模板传入的位置参数，已求值。                               |
-| `options`   | `Record<string, any>`               | 模板传入的命名参数，已求值。                               |
-| `children`  | `(() => string) \| undefined`       | 按当前上下文渲染并修剪块内容；行内调用为 `undefined`。     |
-| `otherwise` | `(() => string) \| undefined`       | 同样方式渲染 `{{else}}` 分支；没有该分支时为 `undefined`。 |
+| 属性        | 类型                                | 说明                                                          |
+| ----------- | ----------------------------------- | ------------------------------------------------------------- |
+| `args`      | `any[]`                             | 模板传入的位置参数，已求值。                                  |
+| `options`   | `Record<string, any>`               | 模板传入的命名参数，已求值。                                  |
+| `children`  | `(() => string) \| undefined`       | 按当前上下文渲染并修剪块内容；行内调用为 `undefined`。        |
+| `otherwise` | `(() => string) \| undefined`       | 同样方式渲染 `{{else}}` 分支；没有该分支时为 `undefined`。    |
 | `scope`     | `Readonly<Record<string, unknown>>` | 渲染上下文的实时只读视图（scope → assets），同时也是 `this`。 |
-| `format`    | `"markdown" \| "html"`              | 当前 adapter 的输出格式。                                  |
-| `escape`    | `(value: unknown) => string`        | 按当前格式转义一个值。                                     |
+| `format`    | `"markdown" \| "html"`              | 当前 adapter 的输出格式。                                     |
+| `escape`    | `(value: unknown) => string`        | 按当前格式转义一个值。                                        |
 
 `children` 与 `otherwise` 是惰性的：helper 调用之前，分支内的内容不会执行；每个分支最多渲染一次，重复调用返回同一结果。helper 没有调用的分支不会贡献 `inputs` 与 `navs`。
 
@@ -330,7 +360,7 @@ helper 以 `fn.call(scope, param, env)` 的方式调用，同步执行。
 
 贡献的 `navs` 与 `inputs` 在所有 adapter 下都会到达宿主与 session；可见的控件仍由 `text` 决定。helper 不返回任何值时，渲染为空。
 
-`scope` 是实时读取的：同一次渲染中更早写入的值（`{{set}}`，或 helper 自己渲染的分支）已经可见，assets 垫在 scope 之下同样可读。helper 不能修改它——写入、删除与改变对象形状都会抛错，状态修改属于 hook、`{{input}}` 或 `{{set}}`——也不能异步：返回 Promise 会渲染成 `[object Promise]`，需要等待的事情得由宿主或 section module 的 hook 预先完成。
+`scope` 是实时读取的：同一次渲染中更早写入的值（`{{set}}`，或 helper 自己渲染的分支）已经可见，assets 垫在 scope 之下同样可读。helper 不能修改它——写入、删除与改变对象形状都会抛错，状态修改属于 hook、`{{input}}` 或 `{{set}}`——也不能异步：返回 Promise 会渲染为空，需要等待的事情得由宿主或 section module 的 hook 预先完成。
 
 在模板中使用自定义 helper 与内置 helper 一样：
 

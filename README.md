@@ -155,7 +155,11 @@ scope:
 
 IDs must be unique within the same parent Section. The same id under different parents is allowed.
 
-### Navigation
+### Built-in helpers
+
+The engine registers five built-in helpers in every host: `nav`, `input`, `set`, `eval` and `linebreak`.
+
+#### Navigation
 
 Use `{{#nav target}}label{{/nav}}` to move between Sections:
 
@@ -169,9 +173,9 @@ Multi-segment paths (containing `.`) are resolved: absolute from root → relati
 
 Sections with no `{{#nav}}` auto-advance depth-first. Selecting the current Section re-enters it (leave → parent → re-enter).
 
-### Inputs
+#### Inputs
 
-Inputs are submitted together when leaving a Section. Values are written to the nearest scope layer that owns the key:
+Inputs are submitted together when leaving a Section. Values are written to the nearest scope layer that owns the key, or to the current Section's layer when no layer owns it:
 
 ```markdown
 {{input "string" name="Alice"}}
@@ -180,6 +184,32 @@ Inputs are submitted together when leaving a Section. Values are written to the 
 ```
 
 Reference variables with `{{name}}`.
+
+#### Assignment
+
+`{{set name=value}}` writes scope variables while the Section renders. It takes any number of pairs and renders nothing:
+
+```markdown
+{{set greeting="Hello"}}
+{{greeting}}, {{name}}.
+```
+
+Each key is written to the nearest scope layer that owns it, or to the current Section's layer when no layer owns it. The expressions that follow the tag, and the helpers that run later in the same render, read the new value.
+
+#### Evaluation
+
+`{{eval "expr"}}` evaluates a JavaScript expression against the render context and renders its value. Every scope variable is in reach by name, with the assets underneath; the context is read-only, and an unknown name throws:
+
+```markdown
+{{eval "gold * 2"}}
+{{set total=(eval "gold * 2")}}
+```
+
+The second form writes the result through `{{set}}`. A tag resolves all of its arguments before its helper runs, so an expression sees the values written by earlier `{{set}}` tags, not by its own: write `{{set a=1}}{{set b=(eval "a + 1")}}`.
+
+#### Line breaks
+
+`{{linebreak N}}` renders `N` line breaks, one when `N` is omitted.
 
 ### Section modules
 
@@ -305,15 +335,15 @@ A helper is called as `fn.call(scope, param, env)` and runs synchronously.
 
 `param` carries both what the template call supplied and the rendering context of the Section:
 
-| Property    | Type                                | Description                                                                      |
-| ----------- | ----------------------------------- | -------------------------------------------------------------------------------- |
-| `args`      | `any[]`                             | Positional arguments from the template, already resolved.                        |
-| `options`   | `Record<string, any>`               | Named arguments from the template hash, already resolved.                        |
-| `children`  | `(() => string) \| undefined`       | Renders the block content with the current context, trimmed; `undefined` inline. |
-| `otherwise` | `(() => string) \| undefined`       | Renders the `{{else}}` branch the same way; `undefined` when the block has none. |
+| Property    | Type                                | Description                                                                        |
+| ----------- | ----------------------------------- | ---------------------------------------------------------------------------------- |
+| `args`      | `any[]`                             | Positional arguments from the template, already resolved.                          |
+| `options`   | `Record<string, any>`               | Named arguments from the template hash, already resolved.                          |
+| `children`  | `(() => string) \| undefined`       | Renders the block content with the current context, trimmed; `undefined` inline.   |
+| `otherwise` | `(() => string) \| undefined`       | Renders the `{{else}}` branch the same way; `undefined` when the block has none.   |
 | `scope`     | `Readonly<Record<string, unknown>>` | Live read-only view of the render context (scope → assets) — also bound as `this`. |
-| `format`    | `"markdown" \| "html"`              | Format of the active adapter.                                                    |
-| `escape`    | `(value: unknown) => string`        | Escapes a value for the active format.                                           |
+| `format`    | `"markdown" \| "html"`              | Format of the active adapter.                                                      |
+| `escape`    | `(value: unknown) => string`        | Escapes a value for the active format.                                             |
 
 `children` and `otherwise` are lazy: nothing inside a branch runs until the helper calls it, and each branch renders at most once however often it is called. A branch the helper never calls contributes no `inputs` and no `navs`.
 
@@ -330,7 +360,7 @@ A helper is called as `fn.call(scope, param, env)` and runs synchronously.
 
 Contributed `navs` and `inputs` reach the host and the session in every adapter; the visible control is still whatever `text` contains. A helper that returns nothing renders nothing.
 
-`scope` is read live: a value written earlier in the same render (`{{set}}`, or a branch the helper itself renders) is already visible, and assets are readable underneath the scope. Helpers cannot change it — writes, deletes and shape changes throw; state changes belong in hooks, `{{input}}` or `{{set}}` — and cannot be asynchronous: a returned promise renders as `[object Promise]`, so anything that has to wait must be prepared by the host or by a section module hook.
+`scope` is read live: a value written earlier in the same render (`{{set}}`, or a branch the helper itself renders) is already visible, and assets are readable underneath the scope. Helpers cannot change it — writes, deletes and shape changes throw; state changes belong in hooks, `{{input}}` or `{{set}}` — and cannot be asynchronous: a returned promise renders as nothing, so anything that has to wait must be prepared by the host or by a section module hook.
 
 Use them in templates just like built-ins:
 
