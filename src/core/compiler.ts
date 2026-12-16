@@ -662,13 +662,13 @@ export interface CompiledSection extends Omit<ParsedSection, "template" | "child
   /** Template body of the section, precompiled for the story's format. */
   template: CompiledTemplate;
   /** Nested child sections. */
-  children: CompiledSection[];
+  children?: CompiledSection[];
 }
 
 /** Top-level compile result — what a runtime is built from and what `mdstory build` injects. */
 export interface CompiledStory {
   /** Story metadata collected from front-matter blocks. */
-  metadata: Metadata;
+  metadata?: Metadata;
   /** Root section holding all top-level (h1) sections. */
   root: CompiledSection;
 }
@@ -699,7 +699,7 @@ export function compileStory(story: ParsedStory, options?: Partial<CompileStoryO
     template: compileSection(section.template, section.id, format),
     stylesheets: section.stylesheets,
     scripts: section.scripts,
-    children: section.children.map(compile),
+    children: section.children?.map(compile),
   });
 
   return { metadata: story.metadata, root: compile(story.root) };

@@ -46,17 +46,17 @@ export interface ParsedSection {
   /** Raw Markdown/Handlebars body of the section, exactly as written. */
   template: string;
   /** Contents of `<style>` blocks scoped to this section. */
-  stylesheets: string[];
+  stylesheets?: string[];
   /** Contents of `<script>` blocks scoped to this section. */
-  scripts: string[];
+  scripts?: string[];
   /** Nested child sections. */
-  children: ParsedSection[];
+  children?: ParsedSection[];
 }
 
 /** Top-level parse result. */
 export interface ParsedStory {
   /** Story metadata collected from front-matter blocks. */
-  metadata: Metadata;
+  metadata?: Metadata;
   /** Root section holding all top-level (h1) sections. */
   root: ParsedSection;
 }
@@ -165,14 +165,14 @@ async function normalizeAssets(assets: Assets | undefined, base: string): Promis
 
 /** Recursively validates the modules of a ParsedSection tree after placeholder IDs are replaced. */
 async function validateModules(section: ParsedSection, path?: string[]): Promise<void> {
-  if (section.scripts.length) {
+  if (section.scripts?.length) {
     const merged = await mergeScripts(section.scripts, path);
     SectionModuleSchema.parse(merged);
     assertHelperNames(merged.helpers);
   }
   // The root section itself carries no path, so its module ids stay unprefixed.
   const childPath = [...(path ?? []), section.id];
-  for (const child of section.children) {
+  for (const child of section.children ?? []) {
     await validateModules(child, childPath);
   }
 }
@@ -184,7 +184,7 @@ function validatePaths(section: ParsedSection, parentPath: string, seen: Set<str
     throw new Error(`Duplicated section path found: ${fullPath}`);
   }
   seen.add(fullPath);
-  for (const child of section.children) {
+  for (const child of section.children ?? []) {
     validatePaths(child, fullPath, seen);
   }
 }
@@ -283,19 +283,23 @@ export async function parseStorySource(source: string, options?: Partial<ParseSt
   // ── Metadata: every front-matter block in document order ─────────────────
   // A later block overrides an earlier key; each block's assets are normalized
   // against the file that declared them.
-  let metadata = MetadataSchema.parse({});
-  for (const { text, base } of [...frontMatters, ...includedFrontMatters]) {
-    let frontMatter: Metadata;
-    try {
-      frontMatter = MetadataSchema.parse(yaml.load(text));
-    } catch (err) {
-      // An included file may open with a page separator: say which file was read as front matter.
-      throw new Error(`Invalid front matter in ${base}: ${err instanceof Error ? err.message : String(err)}`);
+  const blocks = [...frontMatters, ...includedFrontMatters];
+  let metadata: Metadata | undefined;
+  if (blocks.length) {
+    metadata = MetadataSchema.parse({});
+    for (const { text, base } of blocks) {
+      let frontMatter: Metadata;
+      try {
+        frontMatter = MetadataSchema.parse(yaml.load(text));
+      } catch (err) {
+        // An included file may open with a page separator: say which file was read as front matter.
+        throw new Error(`Invalid front matter in ${base}: ${err instanceof Error ? err.message : String(err)}`);
+      }
+      if (frontMatter.assets) {
+        frontMatter.assets = await normalizeAssets(frontMatter.assets, base);
+      }
+      Object.assign(metadata, frontMatter);
     }
-    if (frontMatter.assets) {
-      frontMatter.assets = await normalizeAssets(frontMatter.assets, base);
-    }
-    Object.assign(metadata, frontMatter);
   }
 
   // Filter out headings that fall within frontmatter ranges
@@ -403,9 +407,9 @@ export async function parseStorySource(source: string, options?: Partial<ParseSt
       id,
       title: heading.title,
       template,
-      stylesheets: sectionStyles,
-      scripts: sectionScripts,
-      children,
+      stylesheets: sectionStyles.length ? sectionStyles : undefined,
+      scripts: sectionScripts.length ? sectionScripts : undefined,
+      children: children.length ? children : undefined,
     };
     return section;
   }

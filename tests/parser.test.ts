@@ -44,20 +44,20 @@ describe("parseStorySource", () => {
   describe("basic parsing", () => {
     it("parses empty source", async () => {
       const r = await parse("");
-      expect(r.metadata).toEqual({});
+      expect(r.metadata).toBeUndefined();
       expect(r.root.id).toMatch(/^id_\d+$/);
       expect(r.root.title).toBe("");
       expect(r.templateOf(r.root)).toBe("");
-      expect(r.root.children).toEqual([]);
-      expect(r.root.scripts).toEqual([]);
-      expect(r.root.stylesheets).toEqual([]);
+      expect(r.root.children).toBeUndefined();
+      expect(r.root.scripts).toBeUndefined();
+      expect(r.root.stylesheets).toBeUndefined();
     });
 
     it("parses source with only body text (no headings)", async () => {
       const r = await parse("Just some prose.\nNo headings here.");
       expect(r.root.title).toBe("");
       expect(r.templateOf(r.root)).toContain("Just some prose.");
-      expect(r.root.children).toEqual([]);
+      expect(r.root.children).toBeUndefined();
     });
 
     it("parses root content before first h1 as root template", async () => {
@@ -222,7 +222,7 @@ describe("parseStorySource", () => {
       expect(ch1.children[1].id).toBe("s2");
       expect(ch1.children[1].title).toBe("Scene 1.2");
       expect(r.templateOf(ch1.children[1])).toContain("Scene two body.");
-      expect(ch1.children[1].scripts).toEqual([]);
+      expect(ch1.children[1].scripts).toBeUndefined();
 
       // Chapter 2
       const ch2 = story.children[1];
@@ -390,7 +390,7 @@ describe("parseStorySource", () => {
       const r = await parse(src);
       const a = r.root.children[0];
       expect(a.children.map((child) => child.id)).toEqual([expect.stringMatching(/^id_\d+$/), "b"]);
-      expect(a.children[0].children).toEqual([]);
+      expect(a.children[0].children).toBeUndefined();
       expect(a.children[1].template).toBe("### B {#b}\n\nthree");
     });
 
@@ -406,7 +406,7 @@ describe("parseStorySource", () => {
       const src = ["# A {#a}", "", "> ---", "", "- item", "", "  ---", "", "<hr/>"].join("\n");
       const r = await parse(src);
       const a = r.root.children[0];
-      expect(a.children).toEqual([]);
+      expect(a.children).toBeUndefined();
       expect(a.template).toContain("> ---");
       expect(a.template).toContain("- item");
       expect(a.template).toContain("<hr/>");
@@ -427,7 +427,7 @@ describe("parseStorySource", () => {
       const r = await parse(src);
       const [chunk] = r.root.children[0].children;
       expect(r.root.children[0].scripts).toHaveLength(1);
-      expect(chunk.scripts).toEqual([]);
+      expect(chunk.scripts).toBeUndefined();
       expect(chunk.stylesheets).toEqual([".x {}"]);
     });
   });
@@ -505,7 +505,7 @@ describe("parseStorySource", () => {
       const r = await parse(src);
       const ch1 = r.root.children[0].children[0];
       expect(ch1.scripts).toHaveLength(1);
-      expect(ch1.children[0].scripts).toEqual([]);
+      expect(ch1.children[0].scripts).toBeUndefined();
     });
 
     it("collects scene-level scripts", async () => {
@@ -531,7 +531,7 @@ describe("parseStorySource", () => {
 
     it("ignores empty script blocks", async () => {
       const r = await parse("# Story\n<script></script>\n\n## Chapter 1");
-      expect(r.root.children[0].scripts).toEqual([]);
+      expect(r.root.children[0].scripts).toBeUndefined();
     });
 
     it("removes empty script blocks from templates", async () => {
@@ -707,7 +707,7 @@ describe("parseStorySource", () => {
         loadSource: fakeLoader(includes),
       });
 
-      expect(r.metadata).toEqual({});
+      expect(r.metadata).toBeUndefined();
       const story = r.root.children[0];
       expect(story.template).toBe("# Story");
       // The separator opens a section of its own, so it is not front matter and not part of the story's body.
@@ -808,7 +808,7 @@ describe("parseStorySource", () => {
       const r = await parse(src);
       const story = r.root.children[0];
       expect(r.templateOf(story.children[0])).toContain("Just a chapter");
-      expect(story.children[0].children).toEqual([]);
+      expect(story.children[0].children).toBeUndefined();
       expect(story.children[1].children).toHaveLength(1);
     });
 

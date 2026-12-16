@@ -127,9 +127,9 @@ export class Section {
   static async fromCompiled(section: CompiledSection, path?: string[]): Promise<Section> {
     // Root scripts use no sectionPath so module IDs match parser validation,
     // avoiding double execution via ES module cache dedup.
-    const sectionModule = await mergeScripts(section.scripts, path);
+    const sectionModule = await mergeScripts(section.scripts ?? [], path);
     const childPath = [...(path ?? []), section.id];
-    const children = await Promise.all(section.children.map((child) => Section.fromCompiled(child, childPath)));
+    const children = await Promise.all((section.children ?? []).map((child) => Section.fromCompiled(child, childPath)));
     return new Section({
       id: section.id,
       title: section.title,

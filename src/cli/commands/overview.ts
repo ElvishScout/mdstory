@@ -30,7 +30,7 @@ function computeWordCounts(root: ParsedSection): WeakMap<ParsedSection, number> 
 
   function walk(section: ParsedSection): number {
     let count = countWords(section.template);
-    for (const child of section.children) {
+    for (const child of section.children ?? []) {
       count += walk(child);
     }
     counts.set(section, count);
@@ -59,7 +59,7 @@ interface DisplayNode {
  */
 function displayTree(section: ParsedSection): DisplayNode[] {
   const nodes: DisplayNode[] = [];
-  for (const child of section.children) {
+  for (const child of section.children ?? []) {
     if (child.title) {
       nodes.push({ section: child, children: displayTree(child) });
     } else {
@@ -84,7 +84,7 @@ export async function overviewCommand(storyPath: string, options: OverviewComman
   const wordCounts = showWords ? computeWordCounts(root) : null;
 
   // Print story title (with total word count if enabled)
-  const title = metadata.title ?? root.title;
+  const title = metadata?.title ?? root.title;
   if (wordCounts) {
     const total = wordCounts.get(root)!;
     console.log(`${title || storyPath}  —  ${formatWordCount(total)} words`);
