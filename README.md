@@ -164,12 +164,12 @@ The engine registers five built-in helpers in every host: `nav`, `input`, `set`,
 Use `{{#nav target}}label{{/nav}}` to move between Sections:
 
 ```markdown
-{{#nav "path"}} Child under same parent {{/nav}}
-{{#nav "forest.path"}} Multi-segment path {{/nav}}
+{{#nav "forest.path"}} A Section whose path ends with forest.path {{/nav}}
+{{#nav "path"}} A Section whose path ends with path {{/nav}}
 {{#nav null}} End story {{/nav}}
 ```
 
-Multi-segment paths (containing `.`) are resolved: absolute from root → relative to current → up through ancestors. `null` or `""` ends the story.
+A target is split on `.` into a sequence of ids, and a Section matches when its path from the root ends with that sequence. The search widens from the current Section one ancestor at a time — its own subtree, then its parent's, up to the root — and the nearest subtree holding a match decides. Inside that subtree the shallowest match wins, and the leftmost one in document order breaks a tie. `null` ends the story, and a target that matches nothing throws when the reader picks it.
 
 Sections with no `{{#nav}}` auto-advance depth-first. Selecting the current Section re-enters it (leave → parent → re-enter).
 

@@ -77,8 +77,16 @@ function parseInput(type: InputType, text: string | null) {
 }
 
 function parseFormData(formData: FormData, { inputs }: Pick<RenderResult, "inputs">): StoryDecisionFields {
+  // A choice that ends the story submits `@end`; every other choice submits
+  // `@target` and its value is taken as written.
   const rawTarget = formData.get("@target");
-  const target = formData.has("@target") ? (typeof rawTarget === "string" && rawTarget ? rawTarget : null) : undefined;
+  const target = formData.has("@end")
+    ? null
+    : formData.has("@target")
+      ? typeof rawTarget === "string"
+        ? rawTarget
+        : null
+      : undefined;
   const parsedInputs = Object.fromEntries(
     inputs.map(({ name, type }) => {
       const value = formData.get(name);
@@ -450,9 +458,6 @@ export class StorySession {
       data = decision.data;
     }
 
-    // Normalize empty string target to null (equivalent to "end story")
-    const target = data.target === "" ? null : data.target;
-
     // Apply inputs to the nearest owning scope layer
     if (data.inputs) {
       for (const [name, value] of Object.entries(data.inputs)) {
@@ -460,7 +465,7 @@ export class StorySession {
       }
     }
 
-    return this.resolveDestination(target, view.path);
+    return this.resolveDestination(data.target, view.path);
   }
 
   /**

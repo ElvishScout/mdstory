@@ -136,11 +136,11 @@ function createInputHtml({ name, type, value }: InputField) {
 }
 
 function createSubmitButtonHtml({ target, text }: NavChoice) {
-  const buttonAttrs: HtmlAttrs = {
-    name: "@target",
-    type: "submit",
-    value: target ?? "",
-  };
+  // The end of the story gets a field of its own, so the value of `@target` is
+  // always the target as written. The end needs no value: the field's presence
+  // is the signal.
+  const buttonAttrs: HtmlAttrs =
+    target === null ? { name: "@end", type: "submit" } : { name: "@target", type: "submit", value: target };
   return createElementHtml("button", buttonAttrs, text);
 }
 

@@ -167,21 +167,18 @@ Saving a session stores every layer and the current position. Layer values are s
 ### 5.1 The nav helper
 
 ```markdown
-{{#nav "path"}}A sibling of the current Section{{/nav}}
-{{#nav "forest.path"}}A multi-segment path{{/nav}}
+{{#nav "forest.path"}}Any Section whose path ends with forest.path{{/nav}}
+{{#nav "path"}}Any Section whose path ends with path{{/nav}}
 {{#nav null}}End the story{{/nav}}
 ```
 
 ### 5.2 Target resolution
 
-| Target                  | Resolution                                                                                                     |
-| ----------------------- | -------------------------------------------------------------------------------------------------------------- |
-| `"a.b"` (multi-segment) | absolute from the root, then relative to the current Section, then relative to each ancestor                   |
-| `"b"` (single segment)  | a child of the current Section, then a sibling, then the first match in a depth-first search of the whole tree |
-| `null` or `""`          | the story ends                                                                                                 |
-| omitted argument        | the story ends                                                                                                 |
+A target is split on `.` into a sequence of ids. A Section matches when its path from the root ends with that sequence, so `"b"` matches `a.b` and `x.y.b`, while `"a.b"` matches `a.b` and not `x.a.b`.
 
-A target that resolves nowhere throws when the reader picks it. The single-segment search takes the first match in document order, so a jump across branches is written as a full path.
+The search widens from the current Section one ancestor at a time: its own subtree, then its parent's, and so on up to the root. The nearest subtree holding a match decides the result; inside it the shallowest match wins, and the leftmost one in document order breaks a tie.
+
+`null` ends the story. A target that matches nothing throws when the reader picks it.
 
 ### 5.3 Auto-advance
 

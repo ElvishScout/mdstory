@@ -450,3 +450,43 @@ export default {
     expect(story.assets.name.url).toMatch(/asset-name$/);
   });
 });
+
+// ---------------------------------------------------------------------------
+// Navigation choices
+// ---------------------------------------------------------------------------
+
+describe("navigation choices", () => {
+  const STORY = '# a {#a}\n\n{{#nav}}go{{/nav}}\n{{#nav null}}end{{/nav}}\n';
+
+  it("throws when a choice without a target is picked", async () => {
+    const gen = (await makeStory(STORY)).session().play(OPTIONS);
+    await gen.next(); // root
+    const atA = await gen.next({ type: "continue" });
+    expect(atA.value.navs).toEqual([
+      { target: "", text: "go" },
+      { target: null, text: "end" },
+    ]);
+
+    await expect(gen.next({ type: "continue", data: { target: "" } })).rejects.toThrow(/Target not found/);
+  });
+
+  it("ends the story for an @end field", async () => {
+    const gen = (await makeStory(STORY)).session().play(OPTIONS);
+    await gen.next(); // root
+    await gen.next({ type: "continue" });
+
+    const data = new FormData();
+    data.set("@end", "1");
+    expect((await gen.next({ type: "continue", data })).done).toBe(true);
+  });
+
+  it("throws for an empty @target field", async () => {
+    const gen = (await makeStory(STORY)).session().play(OPTIONS);
+    await gen.next(); // root
+    await gen.next({ type: "continue" });
+
+    const data = new FormData();
+    data.set("@target", "");
+    await expect(gen.next({ type: "continue", data })).rejects.toThrow(/Target not found/);
+  });
+});

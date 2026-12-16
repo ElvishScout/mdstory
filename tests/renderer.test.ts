@@ -48,10 +48,20 @@ describe("renderTemplate built-in controls", () => {
     expect(result.text).toBe("[in name:string:x]\n");
   });
 
-  it("treats a nav without a target as the end of the story", () => {
-    const result = render(`{{#nav}}end{{/nav}}`, {}, { adapter: plainAdapter });
+  it("ends the story only for an explicit null target", () => {
+    const result = render(`{{#nav}}go{{/nav}}{{#nav null}}end{{/nav}}`, {}, { adapter: plainAdapter });
 
-    expect(result.navs).toEqual([{ target: null, text: "end" }]);
+    expect(result.navs).toEqual([
+      { target: "", text: "go" },
+      { target: null, text: "end" },
+    ]);
+  });
+
+  it("submits the end of the story as a field of its own", () => {
+    const text = render('{{#nav null}}end{{/nav}}{{#nav "a"}}go{{/nav}}', {}, { adapter: "html" }).text;
+
+    expect(text).toContain('<button name="@end" type="submit">end</button>');
+    expect(text).toContain('<button name="@target" type="submit" value="a">go</button>');
   });
 
   it("ignores an input without a name", () => {

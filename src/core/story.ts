@@ -8,6 +8,7 @@ import { compileStory } from "./compiler.js";
 import { loadSource, normalizePath, parseKeyValuePairs, type TemplateData } from "../utils/index.js";
 import { StorySession } from "./session.js";
 import type { PlayOptions, StoryDecision, StorySessionSavedData, StoryStep } from "./session.js";
+import { TargetIndex } from "./target-index.js";
 
 /** Options for the helpers that parse, compile and build a story in one step. */
 export type StoryOptions = Partial<ParseStoryOptions & CompileStoryOptions>;
@@ -34,6 +35,9 @@ export class Story {
     return this.metadata.title ?? this.root.title;
   }
 
+  /** Lazily built suffix index over `root`, shared by all target lookups. */
+  private targetIndex: TargetIndex | null = null;
+
   constructor(root: Section, metadata?: Metadata) {
     this.root = root;
     this.metadata = metadata ?? {};
@@ -41,77 +45,56 @@ export class Story {
   }
 
   /**
+   * Builds target suffix buckets ahead of time.
+   *
+   * Target buckets are built lazily on the first lookup of each pattern length,
+   * so calling this is optional. Pass a list of pattern lengths to warm only
+   * those, or a number to warm every length up to it. Lengths above the
+   * internal bucket threshold warm the threshold suffix bucket used by longer
+   * patterns. Lengths above the deepest tree path are ignored.
+   */
+  warmupTargets(lengths?: number | number[]): void {
+    this.targetIndex ??= new TargetIndex(this.root);
+    if (Array.isArray(lengths)) {
+      this.targetIndex.warmup(lengths);
+      return;
+    }
+    const limit =
+      lengths === undefined
+        ? this.targetIndex.maxBucketLength
+        : Math.min(Math.floor(lengths), this.targetIndex.maxBucketLength);
+    const list: number[] = [];
+    for (let m = 1; m <= limit; m++) {
+      list.push(m);
+    }
+    this.targetIndex.warmup(list);
+  }
+
+  /**
    * Resolves a target string into a section path from root.
    *
-   * - `"a.b.c"` → walked from root as an absolute path
-   * - `"b.c"`   → tried relative to current path first, then absolute
-   * - `"c"`     → searched: current children → siblings → global
-   * - `null`    → end of story (returns null)
+   * The target is split on `.` into a sequence `P`. Starting from the current
+   * section `u`, ancestor subtrees are checked outward (`T(u)`, `T(parent(u))`,
+   * ..., `T(root)`) and the innermost subtree with a match wins; inside it the
+   * match BFS visits first (smallest depth, then leftmost `tin`) is returned. A
+   * section matches when its full path from the root ends with `P` as a suffix.
    *
    * Returns the path array (from root) or null for end-of-story.
+   *
+   * @throws If no section matches the target.
    */
   resolveTarget(target: string | null, currentPath: string[]): string[] | null {
     if (target === null) {
       return null;
     }
 
-    const segments = target.split(".");
-
-    // Multi-segment: try as absolute path from root, then relative, then up ancestors
-    if (segments.length > 1) {
-      const resolved = this.root.walk(segments);
-      if (resolved) {
-        return segments;
-      }
-      // Try relative to current, then walk up ancestors
-      const current = this.root.walk(currentPath);
-      if (current) {
-        const fromCurrent = current.walk(segments);
-        if (fromCurrent) {
-          return [...currentPath, ...segments];
-        }
-        // Walk up ancestors to find a match (handles sibling targets like "sibling.child")
-        let ancestor = current.parent;
-        while (ancestor) {
-          const fromAncestor = ancestor.walk(segments);
-          if (fromAncestor) {
-            return [...ancestor.getPath(), ...segments];
-          }
-          ancestor = ancestor.parent;
-        }
-      }
+    this.targetIndex ??= new TargetIndex(this.root);
+    const start = this.root.walk(currentPath) ?? this.root;
+    const match = this.targetIndex.query(start, target.split("."));
+    if (!match) {
       throw new Error(`Target not found: ${target}`);
     }
-
-    // Single segment
-    const id = segments[0];
-    const current = this.root.walk(currentPath);
-
-    // 1. Search current section's children
-    if (current) {
-      const child = current.getChild(id);
-      if (child) {
-        return [...currentPath, id];
-      }
-
-      // 2. Search current's siblings
-      if (current.parent) {
-        const sibling = current.parent.getChild(id);
-        if (sibling) {
-          const parentPath = currentPath.slice(0, -1);
-          return [...parentPath, id];
-        }
-      }
-    }
-
-    // 3. Search globally across the entire tree
-    const globalMatch = this.root.findById(id);
-    if (globalMatch) {
-      return globalMatch.getPath();
-    }
-
-    // 4. Not found — ambiguous or non-existent
-    throw new Error(`Target not found: ${target}`);
+    return match.getPath();
   }
 
   /** Creates and returns a new {@link StorySession} for this story. */

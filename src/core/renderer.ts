@@ -240,8 +240,11 @@ function builtinHelpers(view: LayeredScopeView, collectors: Collectors, adapter:
     },
     nav(...rawArgs: unknown[]) {
       const param = readCall(rawArgs, this);
+      const [target] = param.args;
       const choice: NavChoice = {
-        target: (param.args[0] as string | undefined) ?? null,
+        // Only an explicit `null` ends the story. A call without a target
+        // renders like any other choice and fails when the reader picks it.
+        target: target === undefined ? "" : (target as string | null),
         text: param.children?.() ?? "",
       };
       navs.push(choice);

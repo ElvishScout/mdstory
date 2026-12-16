@@ -164,12 +164,12 @@ scope:
 用 `{{#nav target}}标签{{/nav}}` 在 Section 间移动：
 
 ```markdown
-{{#nav "path"}} 同父下的子节点 {{/nav}}
-{{#nav "forest.path"}} 多段路径 {{/nav}}
+{{#nav "forest.path"}} 路径以 forest.path 结尾的 Section {{/nav}}
+{{#nav "path"}} 路径以 path 结尾的 Section {{/nav}}
 {{#nav null}} 结束故事 {{/nav}}
 ```
 
-多段路径（含 `.`）解析时按绝对路径→相对当前→向上查找祖先的顺序匹配。`null` 或 `""` 结束故事。
+目标按 `.` 拆成 id 序列，Section 从根出发的路径以该序列结尾即匹配。查找从当前 Section 起逐层向外：先是它自己的子树，再是父 Section 的子树，一直到根，由最近的、含匹配的子树决定结果。在该子树内取最浅的匹配，深度相同时取文档顺序最靠左的。`null` 结束故事；找不到匹配时，在读者选中该选项时抛错。
 
 无 `{{#nav}}` 的 Section 自动按深度优先前进到下一节。选中当前 Section 会先离开再重进（"刷新"）。
 

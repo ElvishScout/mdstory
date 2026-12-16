@@ -206,6 +206,115 @@ describe("injected debug flag", () => {
 });
 
 // ---------------------------------------------------------------------------
+// resolveTarget
+// ---------------------------------------------------------------------------
+
+describe("resolveTarget", () => {
+  async function storyFrom(source: string): Promise<Story> {
+    return fromCompiled(compileStory(await parseStorySource(source, { base: "/test/story.md" })));
+  }
+
+  it("returns null for an end-of-story target", async () => {
+    const story = await storyFrom("# A {#a}");
+
+    expect(story.resolveTarget(null, ["a"])).toBeNull();
+  });
+
+  it("expands outward from the start node into ancestor subtrees", async () => {
+    const story = await storyFrom(
+      ["# A {#a}", "## A1 {#a1}", "# B {#b}", "## X {#x}"].join("\n"),
+    );
+
+    expect(story.resolveTarget("x", ["a"])).toEqual(["b", "x"]);
+    expect(story.resolveTarget("x", ["a", "a1"])).toEqual(["b", "x"]);
+    expect(story.resolveTarget("b", ["a", "a1"])).toEqual(["b"]);
+  });
+
+  it("locks the innermost ancestor subtree before comparing depth globally", async () => {
+    const story = await storyFrom(
+      ["# A {#a}", "## A1 {#a1}", "### Deep {#deep}", "#### T {#t}", "# B {#b}", "# T {#t}"].join("\n"),
+    );
+
+    expect(story.resolveTarget("t", ["a", "a1"])).toEqual(["a", "a1", "deep", "t"]);
+    // From B only the root subtree has a match: the shallowest match wins.
+    expect(story.resolveTarget("t", ["b"])).toEqual(["t"]);
+  });
+
+  it("picks the BFS-first match inside the locked subtree: shallowest depth, then leftmost tin", async () => {
+    const story = await storyFrom(
+      ["# A {#a}", "## L {#l}", "### X {#x}", "## R {#r}", "### X {#x}"].join("\n"),
+    );
+
+    expect(story.resolveTarget("x", ["a"])).toEqual(["a", "l", "x"]);
+  });
+
+  it("matches full paths by suffix sequence, including the start node itself", async () => {
+    const story = await storyFrom(
+      ["# A {#a}", "## L {#l}", "### X {#x}", "## R {#r}", "### X {#x}"].join("\n"),
+    );
+
+    expect(story.resolveTarget("l.x", ["a", "r", "x"])).toEqual(["a", "l", "x"]);
+    expect(story.resolveTarget("a.l", ["a", "r", "x"])).toEqual(["a", "l"]);
+    expect(story.resolveTarget("x", ["a", "r", "x"])).toEqual(["a", "r", "x"]);
+    expect(() => story.resolveTarget("r.l.x", ["a"])).toThrow(/Target not found/);
+  });
+
+  it("resolves long (over-threshold) targets by reusing the suffix bucket", async () => {
+    const story = await storyFrom(
+      [
+        "# A {#a}",
+        "## B {#b}",
+        "### C {#c}",
+        "#### D {#d}",
+        "# Z {#z}",
+        "## B {#b}",
+        "### C {#c}",
+        "#### D {#d}",
+      ].join("\n"),
+    );
+
+    expect(story.resolveTarget("a.b.c.d", ["a", "b"])).toEqual(["a", "b", "c", "d"]);
+    expect(story.resolveTarget("a.b.c.d", ["z"])).toEqual(["a", "b", "c", "d"]);
+    expect(story.resolveTarget("z.b.c.d", ["a", "b"])).toEqual(["z", "b", "c", "d"]);
+    expect(story.resolveTarget("b.c.d", ["z", "b"])).toEqual(["z", "b", "c", "d"]);
+    expect(() => story.resolveTarget("x.b.c.d", ["z"])).toThrow(/Target not found/);
+    expect(() => story.resolveTarget("a.b.c.d.e", ["z"])).toThrow(/Target not found/);
+  });
+
+  it("keeps innermost-subtree and BFS priority for long targets", async () => {
+    const story = await storyFrom(
+      [
+        "# A {#a}",
+        "## B {#b}",
+        "### C {#c}",
+        "#### D {#d}",
+        "# P {#p}",
+        "## A {#a}",
+        "### B {#b}",
+        "#### C {#c}",
+        "##### D {#d}",
+      ].join("\n"),
+    );
+
+    // Inside T(p) the only candidate is the deeper copy; from the root subtree
+    // the shallower candidate wins.
+    expect(story.resolveTarget("a.b.c.d", ["p"])).toEqual(["p", "a", "b", "c", "d"]);
+    expect(story.resolveTarget("a.b.c.d", ["p", "a"])).toEqual(["p", "a", "b", "c", "d"]);
+    expect(story.resolveTarget("a.b.c.d", [])).toEqual(["a", "b", "c", "d"]);
+  });
+
+  it("can warm target buckets ahead of time", async () => {
+    const story = await storyFrom(["# A {#a}", "## B {#b}", "### C {#c}", "#### D {#d}"].join("\n"));
+
+    story.warmupTargets();
+    story.warmupTargets(2);
+    story.warmupTargets([1, 4]);
+
+    expect(story.resolveTarget("a.b.c.d", ["a"])).toEqual(["a", "b", "c", "d"]);
+  });
+});
+
+// ---------------------------------------------------------------------------
 // html playback
 // ---------------------------------------------------------------------------
 
