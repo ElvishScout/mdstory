@@ -16,12 +16,28 @@ function isBrowser() {
   return browserLocation() !== undefined;
 }
 
+/**
+ * Node modules are imported once and kept: `normalizePath` runs for every
+ * `!include()` target and every asset URL, and a dynamic `import()` per call
+ * costs far more than the resolution it precedes.
+ *
+ * The first import is still guarded by {@link isBrowser}, so a browser bundle
+ * never pulls `node:path`, `node:url` or `node:fs` in.
+ */
+let nodePathModule: Promise<any> | null = null;
+let nodeUrlModule: Promise<any> | null = null;
+let nodeFsModule: Promise<any> | null = null;
+
 async function nodePath() {
-  return isBrowser() ? null : dynamicImport("node:path");
+  return isBrowser() ? null : (nodePathModule ??= dynamicImport("node:path"));
+}
+
+async function nodeUrl() {
+  return isBrowser() ? null : (nodeUrlModule ??= dynamicImport("node:url"));
 }
 
 async function nodeFs() {
-  return isBrowser() ? null : dynamicImport("node:fs/promises");
+  return isBrowser() ? null : (nodeFsModule ??= dynamicImport("node:fs/promises"));
 }
 
 /**
@@ -55,7 +71,7 @@ export async function normalizePath(path: string, base?: string) {
   }
 
   const pathModule = (await nodePath())!;
-  const { fileURLToPath, pathToFileURL } = await dynamicImport("node:url");
+  const { fileURLToPath, pathToFileURL } = (await nodeUrl())!;
   const basePath = base === undefined ? undefined : base.startsWith("file:") ? fileURLToPath(base) : base;
   // `base` is a file unless it ends with a separator; a `file://` URL says so with a trailing `/`.
   const baseIsDirectory = base !== undefined && /[/\\]$/.test(base);
@@ -74,7 +90,7 @@ export async function loadSource(normalizedPath: string) {
   if (/^https?:/.test(normalizedPath)) {
     return await (await fetch(normalizedPath)).text();
   }
-  const { fileURLToPath } = await dynamicImport("node:url");
+  const { fileURLToPath } = (await nodeUrl())!;
   const path = normalizedPath.startsWith("file:") ? fileURLToPath(normalizedPath) : normalizedPath;
   return (await (await nodeFs())!.readFile(path, "utf-8")) as string;
 }

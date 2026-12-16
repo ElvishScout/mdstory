@@ -51,6 +51,11 @@ const handlers: Record<string, Handler> = {
  * Recursively wrap special JS types into JSON-safe `{ $type, value }` objects.
  * After wrapping, the result can be passed to `JSON.stringify` directly.
  *
+ * The result never aliases the input: every plain object and array is rebuilt,
+ * every special type becomes a new `{ $type, value }`, and a value no handler
+ * claims is copied — so a caller can hand out the result without a second deep
+ * copy of its own.
+ *
  * Circular references are handled by returning the previously-converted object.
  */
 export function wrap(data: any): any {
@@ -99,6 +104,14 @@ export function wrap(data: any): any {
         result.value = _wrap(handler.wrap(value));
         return result;
       }
+    }
+
+    // An instance of a class no handler claims: copy it, so the wrapped result
+    // never aliases the value it was made from.
+    if (typeof value === "object") {
+      const result = structuredClone(value);
+      seen.set(value, result);
+      return result;
     }
 
     return value;

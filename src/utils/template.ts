@@ -30,17 +30,19 @@ function maskRawText(template: string): string {
  * after `<head>`, or the start of the document. Tags inside comments and
  * `<script>` / `<style>` blocks are ignored when locating the insertion point.
  *
- * Undefined fields are omitted from the payload; `<` is escaped as `\u003c`
- * so the JSON cannot terminate the surrounding `<script>` block, and
- * U+2028 / U+2029 are escaped for pre-ES2019 parsers.
+ * Undefined fields are omitted from the payload; the two sequences that can
+ * break out of the surrounding `<script>` block — `</script` and `<!--` — are
+ * escaped, and U+2028 / U+2029 are escaped for pre-ES2019 parsers. Every other
+ * `<` is left as it is, which is what script data allows.
  */
 export function injectTemplateData(template: string, data: TemplateData): string {
-  // `<` keeps the JSON from terminating the script block (or opening a
-  // comment); U+2028 / U+2029 are escaped for pre-ES2019 parsers.
-  const payload = JSON.stringify(data).replace(
-    /<|\u2028|\u2029/g,
-    (char) => `\\u${char.charCodeAt(0).toString(16).padStart(4, "0")}`,
-  );
+  const payload = JSON.stringify(data)
+    // `</script` would end the block and `<!--` would open the escaped state
+    // that lets a later `<script` do it. Both escapes are valid in JavaScript
+    // and in JSON, so the payload stays parseable either way.
+    .replace(/<\/(script)/gi, "<\\/$1")
+    .replace(/<!--/g, "<\\u0021--")
+    .replace(/\u2028|\u2029/g, (char) => `\\u${char.charCodeAt(0).toString(16).padStart(4, "0")}`);
   const script = `<script>window.MDSTORY = ${payload};</script>`;
 
   const insertAt = (index: number) => template.slice(0, index) + script + template.slice(index);

@@ -307,15 +307,18 @@ export async function parseStorySource(source: string, options?: Partial<ParseSt
   // ── Pass 2: build the section tree ───────────────────────────────────────
   // The root is a synthetic depth-0 node spanning the whole source, so every
   // section — root included — is built by the same rules in pass 3.
-  type SectionNode = { heading: Heading; children: SectionNode[] };
+  // `index` is the heading's position in `filteredHeadings`, which pass 3 needs
+  // to start looking for a section's end where the section itself starts.
+  type SectionNode = { heading: Heading; children: SectionNode[]; index: number };
 
   const rootNode: SectionNode = {
     heading: { depth: 0, id: rootPlaceholderId, title: "", lineno: 0, bodyStart: 0, chunk: false },
     children: [],
+    index: -1,
   };
   const stack: SectionNode[] = [rootNode];
 
-  for (const heading of filteredHeadings) {
+  filteredHeadings.forEach((heading, index) => {
     // A section opened by a separator is a leaf: whatever follows it closes it first.
     while (stack.length > 1 && stack[stack.length - 1].heading.chunk) {
       stack.pop();
@@ -324,10 +327,10 @@ export async function parseStorySource(source: string, options?: Partial<ParseSt
     if (heading.chunk) {
       // One level below the section it appears in, so it never closes that section.
       const parent = stack[stack.length - 1];
-      const node: SectionNode = { heading: { ...heading, depth: parent.heading.depth + 1 }, children: [] };
+      const node: SectionNode = { heading: { ...heading, depth: parent.heading.depth + 1 }, children: [], index };
       parent.children.push(node);
       stack.push(node);
-      continue;
+      return;
     }
 
     // Pop until the stack top is shallower than this heading (root always stays).
@@ -335,10 +338,10 @@ export async function parseStorySource(source: string, options?: Partial<ParseSt
       stack.pop();
     }
 
-    const node: SectionNode = { heading, children: [] };
+    const node: SectionNode = { heading, children: [], index };
     stack[stack.length - 1].children.push(node);
     stack.push(node);
-  }
+  });
 
   // ── Pass 3: build ParsedSection tree ──────────────────────────────────────
   // Compute ignored line set (scripts + styles + frontmatter)
@@ -355,18 +358,33 @@ export async function parseStorySource(source: string, options?: Partial<ParseSt
 
   const lines = source.split("\n");
 
-  async function buildSection({ heading, children: childNodes }: SectionNode): Promise<ParsedSection> {
+  /**
+   * The line a childless section ends on: the first heading after it that is
+   * not nested inside it, or — for a section opened by a separator, which is
+   * always a leaf — at whatever comes next.
+   *
+   * The scan starts at the section's own position in `filteredHeadings`. A
+   * search from the front of the list would reject every earlier heading first,
+   * which costs one pass over the whole list per section — a story with N
+   * sections would spend N²/2 predicate calls here.
+   */
+  function findEndLine(heading: Heading, index: number): number {
+    for (let i = index + 1; i < filteredHeadings.length; i++) {
+      const next = filteredHeadings[i];
+      if (next.lineno > heading.lineno && (heading.chunk || (!next.chunk && next.depth <= heading.depth))) {
+        return next.lineno;
+      }
+    }
+    return lines.length;
+  }
+
+  async function buildSection({ heading, children: childNodes, index }: SectionNode): Promise<ParsedSection> {
     // Placeholders are resolved here, in document (pre-order) order, so generated ids stay stable.
     const id = isPlaceholder(heading.id) ? idGenerator.next() : heading.id;
 
     // A section ends where its first child begins; a childless section ends at
-    // the next heading that is not nested inside it, or — for a section opened
-    // by a separator, which is always a leaf — at whatever comes next.
-    const endLine = childNodes.length
-      ? childNodes[0].heading.lineno
-      : (filteredHeadings.find(
-          (h) => h.lineno > heading.lineno && (heading.chunk || (!h.chunk && h.depth <= heading.depth)),
-        )?.lineno ?? lines.length);
+    // the next heading that is not nested inside it.
+    const endLine = childNodes.length ? childNodes[0].heading.lineno : findEndLine(heading, index);
 
     const template = lines
       .slice(heading.bodyStart, endLine)

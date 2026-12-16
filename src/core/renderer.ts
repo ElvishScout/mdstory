@@ -137,22 +137,41 @@ function applyOutput(
 type RawOptions = HelperOptions & { name?: string };
 
 /**
+ * Names already reported for one compiled template. An unknown expression is
+ * reported the first time a template renders it, not on every render — a story
+ * that calls a helper its host does not register would otherwise print the
+ * same warning on every step, and the console I/O costs more than the render.
+ */
+const reportedMissing = new WeakMap<CompiledTemplate, Set<string>>();
+
+/**
  * Handles an expression that resolved to nothing: an unregistered helper or an
  * unknown variable. It renders as nothing instead of failing the render, and it
- * is reported.
+ * is reported once per template and name.
  *
  * Handlebars routes a plain `{{value}}` through here as well, so an expression
  * with arguments or a hash is reported as a helper and the rest as a variable.
  */
-function missingExpression(...rawArgs: unknown[]): undefined {
-  const options = (rawArgs[rawArgs.length - 1] ?? {}) as RawOptions;
-  if (rawArgs.length > 1 || Object.keys(options.hash ?? {}).length > 0) {
-    console.warn(`Unknown helper "${options.name}" — the call was ignored.`);
-  } else {
-    console.warn(`Unknown variable "${options.name}".`);
+function missingReporter(template: CompiledTemplate): (...rawArgs: unknown[]) => undefined {
+  let reported = reportedMissing.get(template);
+  if (!reported) {
+    reported = new Set();
+    reportedMissing.set(template, reported);
   }
-  // Not an empty string: blockHelperMissing would take it for a context and render the block body.
-  return undefined;
+  const seen = reported;
+  return function missingExpression(...rawArgs: unknown[]): undefined {
+    const options = (rawArgs[rawArgs.length - 1] ?? {}) as RawOptions;
+    const isHelper = rawArgs.length > 1 || Object.keys(options.hash ?? {}).length > 0;
+    const key = `${isHelper ? "helper" : "variable"}:${options.name ?? ""}`;
+    if (!seen.has(key)) {
+      seen.add(key);
+      console.warn(
+        isHelper ? `Unknown helper "${options.name}" — the call was ignored.` : `Unknown variable "${options.name}".`,
+      );
+    }
+    // Not an empty string: blockHelperMissing would take it for a context and render the block body.
+    return undefined;
+  };
 }
 
 /**
@@ -273,11 +292,16 @@ function customHelpers<E extends Env>(
 /**
  * Render functions already evaluated from precompiled sources.
  *
- * Keyed by format and source rather than by object identity, so a payload that
- * is mutated in place (or rebuilt from JSON) can never be served a stale
- * delegate.
+ * Keyed by the template object, with the source and format it was built from
+ * kept next to it: a payload mutated in place still misses (neither field
+ * matches any more), and a payload rebuilt from JSON is a new object, so neither
+ * can be served a stale delegate — without concatenating and hashing the whole
+ * source on every render.
  */
-const delegateCache = new Map<string, HandlebarsTemplateDelegate>();
+const delegateCache = new WeakMap<
+  CompiledTemplate,
+  { source: string; format: OutputFormat; delegate: HandlebarsTemplateDelegate }
+>();
 
 /**
  * Turns precompiled Handlebars source into a render function, once per source.
@@ -286,13 +310,13 @@ const delegateCache = new Map<string, HandlebarsTemplateDelegate>();
  * needs `new Function` — the runtime itself never compiles template strings.
  */
 function resolveDelegate(template: CompiledTemplate): HandlebarsTemplateDelegate {
-  const key = `${template.format}\u0000${template.source}`;
-  let delegate = delegateCache.get(key);
-  if (!delegate) {
-    const spec = new Function(`return (${template.source});`)();
-    delegate = Handlebars.template(spec);
-    delegateCache.set(key, delegate);
+  const cached = delegateCache.get(template);
+  if (cached && cached.source === template.source && cached.format === template.format) {
+    return cached.delegate;
   }
+  const spec = new Function(`return (${template.source});`)();
+  const delegate = Handlebars.template(spec);
+  delegateCache.set(template, { source: template.source, format: template.format, delegate });
   return delegate;
 }
 
@@ -304,6 +328,11 @@ const UNSAFE_URL = /^\s*(?:javascript|vbscript|file):|^\s*data:(?!image\/(?:gif|
  *
  * Markdown validated the link target at parse time, when it was still a marker
  * — the real value only lands here, at render time.
+ *
+ * Kept as its own pass: merging it with the empty-block pass into one pattern
+ * measured no faster (see `bench/postprocess.mjs`), and a section that renders
+ * without either problem already costs two scans, not three — the drop loop
+ * ends on its first pass when it changes nothing.
  */
 function sanitizeUrls(html: string): string {
   return html.replace(/\s(?:href|src)\s*=\s*"[^"]*"/gi, (attribute) => {
@@ -370,7 +399,7 @@ export function renderTemplate<E extends Env = Env>(
     ...builtinHelpers(layered, collectors, adapter),
     ...customHelpers<E>(layered, collectors, adapter, options),
     // Handlebars' hook for an unregistered helper or an unknown variable.
-    helperMissing: missingExpression,
+    helperMissing: missingReporter(template),
   };
 
   const rendered = resolveDelegate(template)(layered.context(), { helpers });

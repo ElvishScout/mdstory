@@ -289,8 +289,11 @@ export class LayeredScopeView {
     const view = this;
     return new Proxy({} as Scope, {
       get(target, prop, receiver) {
-        if (view.has(prop as string)) {
-          return view.get(prop as string);
+        // One pass over the layers: `has` + `get` would scan them twice, and a
+        // template reads the context many times per render.
+        const idx = view.ownerIndex(prop as string);
+        if (idx !== -1) {
+          return view.layers[idx][prop as string];
         }
         if (hasOwn(view.assets, prop)) {
           return view.assets[prop as string];
@@ -319,11 +322,12 @@ export class LayeredScopeView {
         return [...new Set([...Object.keys(view.assets), ...view.keys()])];
       },
       getOwnPropertyDescriptor(target, prop) {
-        if (view.has(prop as string)) {
+        const idx = view.ownerIndex(prop as string);
+        if (idx !== -1) {
           return {
             configurable: true,
             enumerable: true,
-            value: view.get(prop as string),
+            value: view.layers[idx][prop as string],
             writable,
           };
         }
@@ -523,10 +527,9 @@ export class StorySession {
       return null;
     }
 
-    const renderScope = view.flat();
     if (options.debug ?? isInjectedDebug()) {
       console.log("--- [debug] path:", pathToKey(view.path) || "(root)");
-      console.log("--- [debug] scope:", JSON.stringify(renderScope, null, 2));
+      console.log("--- [debug] scope:", JSON.stringify(view.flat(), null, 2));
     }
 
     // Helpers get the session env rather than `options.env`, so hooks and
@@ -654,6 +657,9 @@ export class StorySession {
    * scope. Saving while a `next()` is in flight returns the state as it is.
    */
   save(): StorySessionSavedData {
-    return structuredClone(wrap(this.data));
+    // `wrap` rebuilds every plain object and array and copies anything it does
+    // not recognize, so the result never aliases the live session state — a
+    // second deep copy would only walk the same tree again.
+    return wrap(this.data);
   }
 }

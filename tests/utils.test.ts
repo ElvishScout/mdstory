@@ -309,14 +309,26 @@ describe("injectTemplateData", () => {
     expect((window.MDSTORY as TemplateData).compiledStory.root.template.source).toBe("cost $& and $` and $' and $1");
   });
 
-  it("escapes `<` so story text cannot close the script block", () => {
+  it("escapes the sequences story text could use to close the script block", () => {
     const tricky: CompiledStory = {
       ...story,
       root: { ...story.root, template: { format: "markdown", source: "</script><!-- <b>" } },
     };
     const html = injectTemplateData(template, { compiledStory: tricky });
     expect(html).not.toContain("</script><!--");
+    expect(html).not.toContain("<!--");
     expect((evaluate(html).MDSTORY as TemplateData).compiledStory.root.template.source).toBe("</script><!-- <b>");
+  });
+
+  it("leaves every other `<` in the payload as it is", () => {
+    const tricky: CompiledStory = {
+      ...story,
+      root: { ...story.root, template: { format: "markdown", source: "<p>a</p> 3 < 4 & <b>" } },
+    };
+    const html = injectTemplateData(template, { compiledStory: tricky });
+    // Script data only ends at `</script`, so the rest costs nothing to keep.
+    expect(html).toContain("<p>a</p> 3 < 4 & <b>");
+    expect((evaluate(html).MDSTORY as TemplateData).compiledStory.root.template.source).toBe("<p>a</p> 3 < 4 & <b>");
   });
 
   it("injects a script tag just before </head>", () => {

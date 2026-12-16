@@ -319,6 +319,24 @@ describe("renderTemplate custom helpers", () => {
     warn.mockRestore();
   });
 
+  it("reports an unknown expression once per template, not once per render", () => {
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+    const template = compileTemplate(`a{{missing}}b{{unknown "x"}}c`, "markdown");
+
+    renderTemplate(template, {});
+    renderTemplate(template, {});
+    renderTemplate(template, {});
+
+    expect(warn).toHaveBeenCalledTimes(2);
+    expect(warn).toHaveBeenCalledWith(expect.stringContaining('Unknown variable "missing"'));
+    expect(warn).toHaveBeenCalledWith(expect.stringContaining('Unknown helper "unknown"'));
+
+    // Another template using the same names still reports them.
+    renderTemplate(compileTemplate(`{{missing}}`, "markdown"), {});
+    expect(warn).toHaveBeenCalledTimes(3);
+    warn.mockRestore();
+  });
+
   it("leaves an argument-less unknown block to Handlebars' own fallback", () => {
     const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
 
