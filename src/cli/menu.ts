@@ -1,17 +1,15 @@
 import fs from "node:fs";
+import readline from "node:readline";
 import { select, input } from "@inquirer/prompts";
 import type { StorySessionSavedData } from "../core/session.js";
 
 // ── types ───────────────────────────────────────────────────────────
 
-/** Sentinel returned by {@link GameMenu.prompt} when the user navigates back. */
-export const BACK = "__back__";
-
 /**
  * A single node in the menu tree.
  *
- * Leaf items have a `value` (the action string dispatched to
- * {@link GameMenu.handle}).  Branch items additionally carry `children`
+ * Leaf items have a `value` (the action string dispatched by
+ * {@link GameMenu}).  Branch items additionally carry `children`
  * — selecting one opens that submenu.
  */
 export interface MenuItem {
@@ -24,12 +22,7 @@ export interface MenuItem {
 
 /** Build an inquirer choice list from a flat array of menu items. */
 function toChoices(items: MenuItem[]): { name: string; value: string }[] {
-  const choices: { name: string; value: string }[] = [];
-  for (const item of items) {
-    choices.push({ name: item.label, value: item.value });
-  }
-  choices.push({ name: "← Back", value: BACK });
-  return choices;
+  return items.map(({ label: name, value }) => ({ name, value }));
 }
 
 // ── GameMenu ────────────────────────────────────────────────────────
@@ -50,7 +43,11 @@ export interface GameMenuActions {
  * Owns only UI and dispatch — session lifecycle stays with the caller,
  * behind {@link GameMenuActions}.
  *
- * Default items: **Save** / **Load** / **Return**.
+ * Escape goes up one level everywhere: in a submenu it returns to the parent,
+ * in the top-level list it closes the menu, and inside an action's prompt
+ * (Save / Load path) it cancels that action and returns to the menu.
+ *
+ * Default items: **Save** / **Load**.
  */
 export class GameMenu {
   private actions: GameMenuActions;
@@ -72,28 +69,28 @@ export class GameMenu {
   // ── navigation ──────────────────────────────────────────────────
 
   /**
-   * Walk the menu tree interactively.
+   * Walk the menu tree interactively and dispatch the chosen action.
    *
-   * Shows inquirer lists for the current level; descends into submenus
-   * and handles "← Back" navigation automatically.
+   * Escape goes up one level; at the top level it closes the menu.
+   * Cancelling an action (Escape while typing a path) keeps the menu open
+   * on the same level.
    *
-   * @returns The action string of the leaf item the user ultimately chose.
+   * @returns `true` if the session should be restarted (after a load),
+   *          `false` otherwise.
    */
-  async prompt(): Promise<string> {
+  async prompt(): Promise<boolean> {
     let current = this.items;
     const stack: MenuItem[][] = [];
 
     while (true) {
-      const choices = toChoices(current);
+      const value = await this.ask(current);
 
-      const value = await select({ message: "Menu", choices });
-
-      if (value === BACK) {
+      if (value === null) {
         if (stack.length > 0) {
           current = stack.pop()!;
           continue;
         }
-        return BACK;
+        return false;
       }
 
       const selected = current.find((i) => i.value === value);
@@ -103,19 +100,75 @@ export class GameMenu {
         continue;
       }
 
-      return value;
+      const result = await this.handle(value);
+      if (result !== null) {
+        return result;
+      }
     }
+  }
+
+  /**
+   * Run an inquirer prompt that Escape cancels.
+   *
+   * @returns The answer, or `null` when the player pressed Escape.
+   */
+  private async cancellable<T>(run: (signal: AbortSignal) => Promise<T>): Promise<T | null> {
+    const controller = new AbortController();
+
+    const onKeypress = (_str: string | undefined, key: readline.Key | undefined) => {
+      if (key?.name !== "escape") {
+        return;
+      }
+      // Pause stdin before aborting so the internal readline cleanup
+      // doesn't leave a stale flowing stream competing with the next prompt.
+      process.stdin.pause();
+      controller.abort();
+    };
+
+    if (process.stdin.isTTY) {
+      readline.emitKeypressEvents(process.stdin);
+      process.stdin.on("keypress", onKeypress);
+    }
+
+    try {
+      return await run(controller.signal);
+    } catch (err) {
+      if (!(err instanceof Error && err.name === "AbortPromptError")) {
+        throw err;
+      }
+      // @inquirer/prompts internal readline cleanup may still be in-flight
+      // when the AbortPromptError is caught. Deferring by one event-loop
+      // tick lets rl.close() / setRawMode(false) finish, then we resume
+      // stdin for the next prompt.
+      await new Promise((r) => setImmediate(r));
+      process.stdin.resume();
+      return null;
+    } finally {
+      process.stdin.off("keypress", onKeypress);
+    }
+  }
+
+  /**
+   * Show one menu level.
+   *
+   * @returns The selected value, or `null` when the player pressed Escape.
+   */
+  private ask(items: MenuItem[]): Promise<string | null> {
+    return this.cancellable((signal) =>
+      select({ message: "Menu (Esc to go back)", choices: toChoices(items) }, { signal }),
+    );
   }
 
   // ── dispatch ─────────────────────────────────────────────────────
 
   /**
-   * Execute the action returned by {@link prompt}.
+   * Execute a menu action.
    *
    * @returns `true` if the session should be restarted (after a load),
-   *          `false` otherwise.
+   *          `false` when the action is done, `null` when the player
+   *          cancelled it — the menu stays open.
    */
-  async handle(action: string): Promise<boolean> {
+  private async handle(action: string): Promise<boolean | null> {
     switch (action) {
       case "save":
         return await this.doSave();
@@ -128,10 +181,12 @@ export class GameMenu {
 
   // ── private helpers ──────────────────────────────────────────────
 
-  private async doSave(): Promise<boolean> {
-    const path = await input({ message: "Save to:", default: "save.json" });
+  private async doSave(): Promise<boolean | null> {
+    const path = await this.cancellable((signal) =>
+      input({ message: "Save to (Esc to cancel):", default: "save.json" }, { signal }),
+    );
     if (!path) {
-      return false;
+      return null;
     }
     const data = await this.actions.save();
     fs.writeFileSync(path, JSON.stringify(data, null, 2), "utf-8");
@@ -139,10 +194,12 @@ export class GameMenu {
     return false;
   }
 
-  private async doLoad(): Promise<boolean> {
-    const path = await input({ message: "Load from:", default: "save.json" });
+  private async doLoad(): Promise<boolean | null> {
+    const path = await this.cancellable((signal) =>
+      input({ message: "Load from (Esc to cancel):", default: "save.json" }, { signal }),
+    );
     if (!path) {
-      return false;
+      return null;
     }
     if (!fs.existsSync(path)) {
       console.log("No save file found.");

@@ -23,8 +23,11 @@ let activeController: AbortController | null = null;
 /** Collects the player's answer for one rendered section. */
 function createPrompt(md: MarkdownIt): (props: StoryStep) => Promise<StoryDecision> {
   return async ({ text, inputs: fields, navs }) => {
-    console.log(md.render(text).trim());
-    console.log();
+    const rendered = md.render(text).trim();
+    if (rendered) {
+      console.log(rendered);
+      console.log();
+    }
 
     const inputReplies: Scope = {};
     let target: StoryDecisionFields["target"];
@@ -60,6 +63,10 @@ function createPrompt(md: MarkdownIt): (props: StoryStep) => Promise<StoryDecisi
       }
     } finally {
       activeController = null;
+      // A prompt leaves its answer line right above whatever comes next.
+      if (fields.length || navs.length) {
+        console.log();
+      }
     }
 
     const inputs: Scope = Object.fromEntries(fields.map(({ name }) => [name, inputReplies[name]]));
@@ -106,8 +113,10 @@ export async function playCommand(storyPath: string, options: PlayCommandOptions
         // then we resume stdin for the next prompt.
         await new Promise((r) => setImmediate(r));
         process.stdin.resume();
-        const action = await menu.prompt();
-        if (await menu.handle(action)) {
+        const restart = await menu.prompt();
+        // The menu leaves its last line right above the re-rendered section.
+        console.log();
+        if (restart) {
           return null;
         }
       }
@@ -115,42 +124,51 @@ export async function playCommand(storyPath: string, options: PlayCommandOptions
   }
 
   // Monitor ESC key to cancel the active inquirer prompt.
+  const onKeypress = (_str: string | undefined, key: readline.Key | undefined) => {
+    if (key?.name === "escape" && activeController) {
+      // Pause stdin before aborting so the internal readline cleanup
+      // doesn't leave a stale flowing stream competing with the next prompt.
+      process.stdin.pause();
+      activeController.abort();
+      activeController = null;
+    }
+  };
+
   if (process.stdin.isTTY) {
     readline.emitKeypressEvents(process.stdin);
-    process.stdin.on("keypress", (_str, key) => {
-      if (key?.name === "escape" && activeController) {
-        // Pause stdin before aborting so the internal readline cleanup
-        // doesn't leave a stale flowing stream competing with the next prompt.
-        process.stdin.pause();
-        activeController.abort();
-        activeController = null;
-      }
-    });
+    process.stdin.on("keypress", onKeypress);
   }
 
-  // Outer loop — restarts the session when the player loads a save.
-  while (true) {
-    session = story.session(savedData ?? undefined);
-    const player = session.play({ adapter: "markdown", debug: options.debug });
-    let restart = false;
+  try {
+    // Outer loop — restarts the session when the player loads a save.
+    while (true) {
+      session = story.session(savedData ?? undefined);
+      const player = session.play({ adapter: "markdown", debug: options.debug });
+      let restart = false;
 
-    try {
-      let step = await player.next();
-      while (!step.done) {
-        const decision = await answer(step.value);
-        if (!decision) {
-          restart = true;
-          break;
+      try {
+        let step = await player.next();
+        while (!step.done) {
+          const decision = await answer(step.value);
+          if (!decision) {
+            restart = true;
+            break;
+          }
+          step = await player.next(decision);
         }
-        step = await player.next(decision);
+      } finally {
+        // Stop the loop without firing onLeave for the sections still open.
+        await player.return();
       }
-    } finally {
-      // Stop the loop without firing onLeave for the sections still open.
-      await player.return();
-    }
 
-    if (!restart) {
-      break;
+      if (!restart) {
+        break;
+      }
     }
+  } finally {
+    // The keypress listener keeps stdin flowing, which keeps the event loop
+    // alive — release it so the process can exit once the story is over.
+    process.stdin.off("keypress", onKeypress);
+    process.stdin.pause();
   }
 }
