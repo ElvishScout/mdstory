@@ -17,7 +17,7 @@ program
   .command("play")
   .description("Play a story interactively in the terminal")
   .argument("<story>", "Path to the story .md file")
-  .option("--debug", "Enable debug output")
+  .option("--debug", "Print the path and scope of every section to stderr")
   .action(async (storyPath, options) => {
     try {
       await playCommand(storyPath, { debug: options.debug ?? false });

@@ -48,13 +48,28 @@ export type StoryDecisionData = StoryDecisionFields | FormData;
  */
 export type StoryDecision = { type: "end" } | { type: "continue"; data?: StoryDecisionData };
 
+/** Debug info reported before a section is rendered. */
+export interface DebugInfo {
+  /** Dot-separated path of the section about to be rendered; `"(root)"` at the root. */
+  path: string;
+  /** Flat merged snapshot of the scope layers visible to that section. */
+  scope: Scope;
+}
+
+/** Receives the debug info of every render while debug logging is on. */
+export type DebugFn = (info: DebugInfo) => void;
+
 /** Options for interactive playback. `E` is the shape of the host environment the hooks and helpers receive. */
 export interface PlayOptions<E extends Env = Env> extends RenderOptions<E> {
   /**
    * Log the current path and merged scope before each render.
-   * Defaults to `window.MDSTORY.debug`; pass an explicit value to override it.
+   *
+   * `true` logs them with `console.log`; a function receives them instead, so
+   * hosts that need another format or destination (a terminal UI, for
+   * instance) can render them themselves. Defaults to
+   * `window.MDSTORY.debug`; pass an explicit value to override it.
    */
-  debug?: boolean;
+  debug?: boolean | DebugFn;
 }
 
 /** Whether the injected `window.MDSTORY.debug` flag (from `mdstory build`) enables debug logging. */
@@ -438,11 +453,7 @@ export class StorySession {
    * Normalises a {@link StoryDecision} into a concrete navigation decision.
    * Returns the destination path array, or `null` to end the story.
    */
-  private ingestDecision(
-    decision: StoryDecision,
-    renderResult: RenderResult,
-    view: LayeredScopeView,
-  ): string[] | null {
+  private ingestDecision(decision: StoryDecision, renderResult: RenderResult, view: LayeredScopeView): string[] | null {
     if (decision.type === "end") {
       return null;
     } else if (decision.type !== "continue") {
@@ -532,9 +543,15 @@ export class StorySession {
       return null;
     }
 
-    if (options.debug ?? isInjectedDebug()) {
-      console.log("--- [debug] path:", pathToKey(view.path) || "(root)");
-      console.log("--- [debug] scope:", JSON.stringify(view.flat(), null, 2));
+    const { debug } = options;
+    if (debug ?? isInjectedDebug()) {
+      const info: DebugInfo = { path: pathToKey(view.path) || "(root)", scope: view.flat() };
+      if (typeof debug === "function") {
+        debug(info);
+      } else {
+        // One entry per line; the scope stays a live object so devtools can fold it.
+        console.log(`[debug] ${info.path}:\n`, info.scope);
+      }
     }
 
     // Helpers get the session env rather than `options.env`, so hooks and

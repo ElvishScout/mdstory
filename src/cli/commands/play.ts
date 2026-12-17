@@ -2,6 +2,7 @@ import readline from "node:readline";
 import { input, confirm as confirmPrompt, number, select } from "@inquirer/prompts";
 import type MarkdownIt from "markdown-it";
 import type {
+  DebugInfo,
   Scope,
   StoryDecision,
   StoryDecisionFields,
@@ -15,6 +16,29 @@ import { GameMenu } from "../menu.js";
 
 export interface PlayCommandOptions {
   debug?: boolean;
+}
+
+/**
+ * Print one debug block per rendered section: a `[debug] <path>:` header and
+ * one indented `key: value` line per scope entry. The terminal counterpart of
+ * the browser default, which logs the scope as a foldable object. Goes to
+ * stderr, dimmed, so it never reads as story text.
+ */
+function logDebug({ path, scope }: DebugInfo): void {
+  const entries = Object.entries(scope);
+  const lines = [];
+
+  if (entries.length === 0) {
+    lines.push(`[debug] ${path}: {}`);
+  } else {
+    lines.push(`[debug] ${path}:`);
+    for (const [key, value] of entries) {
+      lines.push(`  ${key}: ${JSON.stringify(value)}`);
+    }
+  }
+
+  const dim = process.stderr.isTTY;
+  process.stderr.write(lines.map((line) => (dim ? `\x1b[2m${line}\x1b[0m` : line)).join("\n") + "\n\n");
 }
 
 /** The currently active AbortController, if a prompt is in progress. */
@@ -143,7 +167,7 @@ export async function playCommand(storyPath: string, options: PlayCommandOptions
     // Outer loop — restarts the session when the player loads a save.
     while (true) {
       session = story.session(savedData ?? undefined);
-      const player = session.play({ adapter: "markdown", debug: options.debug });
+      const player = session.play({ adapter: "markdown", debug: options.debug && logDebug });
       let restart = false;
 
       try {

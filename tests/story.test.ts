@@ -3,6 +3,7 @@ import { parseStorySource } from "../src/core/parser.js";
 import { Story, fromCompiled, useInjected } from "../src/core/story.js";
 import { compileStory } from "../src/core/compiler.js";
 import type { CompiledStory } from "../src/core/compiler.js";
+import type { DebugInfo } from "../src/core/session.js";
 import type { TemplateData } from "../src/utils/template.js";
 import { drive } from "./drive.js";
 
@@ -54,6 +55,11 @@ async function play(story: Story, debug?: boolean) {
 
 function debugLogs(): unknown[][] {
   return (console.log as unknown as { mock: { calls: unknown[][] } }).mock.calls;
+}
+
+/** The debug blocks among the logged calls: a `[debug] <path>:` header plus the live scope object. */
+function debugBlocks(): unknown[][] {
+  return debugLogs().filter(([message]) => typeof message === "string" && message.startsWith("[debug] "));
 }
 
 // ---------------------------------------------------------------------------
@@ -156,7 +162,9 @@ describe("injected debug flag", () => {
 
     await play((await useInjected()).story);
 
-    expect(debugLogs().some(([message]) => message === "--- [debug] path:")).toBe(true);
+    expect(debugBlocks().length).toBeGreaterThan(0);
+    // The scope is logged as a live object, so browser devtools can fold it.
+    expect(debugBlocks().every(([, scope]) => typeof scope === "object" && scope !== null)).toBe(true);
   });
 
   it("stays silent when the injected flag is false", async () => {
@@ -183,7 +191,7 @@ describe("injected debug flag", () => {
 
     await play((await useInjected()).story, true);
 
-    expect(debugLogs().some(([message]) => message === "--- [debug] path:")).toBe(true);
+    expect(debugBlocks().length).toBeGreaterThan(0);
   });
 
   it("honours an explicit debug: false over an injected true", async () => {
@@ -201,7 +209,28 @@ describe("injected debug flag", () => {
 
     await play(await fromCompiled(await compiled()));
 
-    expect(debugLogs().some(([message]) => message === "--- [debug] path:")).toBe(true);
+    expect(debugBlocks().length).toBeGreaterThan(0);
+  });
+});
+
+// ---------------------------------------------------------------------------
+// debug function
+// ---------------------------------------------------------------------------
+
+describe("debug function", () => {
+  it("hands the debug info to the function instead of logging it", async () => {
+    const seen: DebugInfo[] = [];
+    vi.spyOn(console, "log").mockImplementation(() => {});
+
+    const story = await fromCompiled(await compiled());
+    await drive(
+      story.play({ adapter: "markdown", debug: (info) => void seen.push(info) }),
+      () => ({ type: "end" as const }),
+    );
+
+    expect(seen.length).toBeGreaterThan(0);
+    expect(seen[0]).toEqual({ path: "(root)", scope: {} });
+    expect(debugLogs()).toHaveLength(0);
   });
 });
 
