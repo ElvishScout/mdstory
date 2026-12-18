@@ -11,6 +11,7 @@ import type {
   StoryStep,
 } from "../../index.js";
 import { fromPath } from "../../index.js";
+import { attachKeypressDecoder } from "../keypress.js";
 import { createMarkdownRenderer } from "../markdown.js";
 import { GameMenu } from "../menu.js";
 
@@ -159,7 +160,7 @@ export async function playCommand(storyPath: string, options: PlayCommandOptions
   };
 
   if (process.stdin.isTTY) {
-    readline.emitKeypressEvents(process.stdin);
+    attachKeypressDecoder(process.stdin);
     process.stdin.on("keypress", onKeypress);
   }
 

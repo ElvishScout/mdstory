@@ -2,6 +2,7 @@ import fs from "node:fs";
 import readline from "node:readline";
 import { select, input } from "@inquirer/prompts";
 import type { StorySessionSavedData } from "../core/session.js";
+import { attachKeypressDecoder } from "./keypress.js";
 
 // ── types ───────────────────────────────────────────────────────────
 
@@ -126,7 +127,7 @@ export class GameMenu {
     };
 
     if (process.stdin.isTTY) {
-      readline.emitKeypressEvents(process.stdin);
+      attachKeypressDecoder(process.stdin);
       process.stdin.on("keypress", onKeypress);
     }
 
