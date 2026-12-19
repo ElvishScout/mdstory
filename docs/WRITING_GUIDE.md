@@ -11,7 +11,7 @@ MdStory is an interactive fiction format. A story is a Markdown document: headin
 | Scope layer    | The variables owned by one Section. The layers from the root to the current Section form a chain.                                            |
 | Section module | The default export of a Section's `<script>` blocks: the `data`, `onEnter` and `onLeave` hooks plus optional `helpers`.                      |
 
-Frontmatter, `<script>` and `<style>` lines are removed from every template. A heading written for navigation alone (`## {#id}`) is left out of its own template; every other heading line is part of it and renders as a heading.
+Frontmatter, `<script>` and `<style>` lines are removed from every template, as is the attrs-only paragraph that names a Section (§2.2). A heading written for navigation alone (`## {#id}`) is left out of its own template; every other heading line is part of it and renders as a heading.
 
 Reaching a Section walks down from the root: each Section on the path is initialized and rendered in turn, and each of them may offer `{{#nav}}` choices that redirect the reader before the deeper Sections are reached.
 
@@ -54,7 +54,19 @@ Frontmatter blocks in included files merge into the same metadata; a later block
 | `###`   | 3     | nearest `##` Section |
 | `####`+ | 4–6   | and so on            |
 
-A heading may carry an explicit id: `## Forest {#forest}`, written at the end of the heading line. Without one, the heading text is the id, Markdown markup included; a heading with neither text nor id receives a generated id (`id_0`, `id_1`, … in document order).
+A heading may carry an explicit id: `## Forest {#forest}`, written at the end of the heading line. Without one, the heading text is the id, Markdown markup included; a heading with neither text nor id receives a generated id (`id_0`, `id_1`, … in document order, skipping every id written in the document).
+
+A Section whose heading carries no id — a separator Section, or a heading written without `{#id}` — is named by an attrs-only paragraph that opens its body:
+
+```markdown
+---
+
+{#bridge}
+
+The old bridge.
+```
+
+That paragraph must be the first block of the body, with nothing but blank lines between it and the heading or separator. It names the Section and is not part of its template. An attrs paragraph anywhere else, one that follows content, one without an id, and one under a Section that already has an id are ordinary content: they render as an empty paragraph and never name a Section.
 
 - An id containing `.` fails the parse, so a title containing `.` needs an explicit id.
 - Two siblings with the same id fail the parse; the same id under different parents is allowed. Since the id defaults to the title, two sibling headings with the same text need explicit ids.
@@ -63,7 +75,7 @@ A heading may carry an explicit id: `## Forest {#forest}`, written at the end of
 
 Headings open Sections at the top level of a template only: a heading inside a blockquote or a list is ordinary content. A setext heading (a line of text over `===` or `---`) opens a Section as well.
 
-A thematic break at the top level of a template (`---`, `***`, `___`) opens a Section too. It has no title, receives a generated id and is always a leaf: the next heading or separator closes it. It sits one level below the Section it appears in, so it never closes that Section. A `---` directly under a line of text is a setext heading, not a separator. A separator inside a blockquote or a list, and a raw `<hr/>`, are ordinary content.
+A thematic break at the top level of a template (`---`, `***`, `___`) opens a Section too. It has no title, receives a generated id unless an attrs-only paragraph names it (§2.2), and is always a leaf: the next heading or separator closes it. It sits one level below the Section it appears in, so it never closes that Section. A `---` directly under a line of text is a setext heading, not a separator. A separator inside a blockquote or a list, and a raw `<hr/>`, are ordinary content.
 
 ### 2.3 Script and style blocks
 

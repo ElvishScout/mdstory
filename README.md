@@ -155,6 +155,18 @@ scope:
 
 IDs must be unique within the same parent Section. The same id under different parents is allowed.
 
+A Section whose heading carries no id — a separator Section, or a heading written without `{#id}` — is named by an attrs-only paragraph that opens its body:
+
+```markdown
+---
+
+{#bridge}
+
+The old bridge.
+```
+
+That paragraph is removed from the template. An attrs paragraph anywhere else in a body is ordinary content and never names a Section.
+
 ### Built-in helpers
 
 The engine registers five built-in helpers in every host: `nav`, `input`, `set`, `eval` and `linebreak`.

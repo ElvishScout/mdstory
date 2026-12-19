@@ -155,6 +155,18 @@ scope:
 
 同一个父 Section 下 id 不能重复，不同父 Section 下可以相同。
 
+标题没有带 id 的 Section（`---` 分隔出的无标题 Section，或标题没写 `{#id}`）可以用正文开头的 attrs 段落命名：
+
+```markdown
+---
+
+{#bridge}
+
+老桥。
+```
+
+该段落不会进入模板。正文其他位置的 attrs 段落只是普通内容，不会命名 Section。
+
 ### 内置 helper
 
 引擎在所有宿主下都注册五个内置 helper：`nav`、`input`、`set`、`eval`、`linebreak`。

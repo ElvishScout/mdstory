@@ -10,7 +10,7 @@ import { loadSource, mergeScripts, normalizePath, StableIdGenerator } from "../u
 
 interface Heading {
   depth: number;
-  id: string;
+  id?: string;
   title: string;
   /** Line the heading starts on — also the start of the section's `<script>` / `<style>` scope. */
   lineno: number;
@@ -127,12 +127,10 @@ async function expandIncludes(
       includedLines.fill("", 0, frontMatter.length);
     }
     expanded.push(
-      await expandIncludes(
-        includedLines.join("\n"),
-        { ...options, base: normalizedPath },
-        frontMatters,
-        [...stack, normalizedPath],
-      ),
+      await expandIncludes(includedLines.join("\n"), { ...options, base: normalizedPath }, frontMatters, [
+        ...stack,
+        normalizedPath,
+      ]),
     );
   }
 
@@ -157,7 +155,10 @@ async function normalizeAssets(assets: Assets | undefined, base: string): Promis
   }
   const entries = await Promise.all(
     Object.entries(assets).map(
-      async ([name, asset]): Promise<[string, Asset]> => [name, { ...asset, url: await normalizePath(asset.url, base) }],
+      async ([name, asset]): Promise<[string, Asset]> => [
+        name,
+        { ...asset, url: await normalizePath(asset.url, base) },
+      ],
     ),
   );
   return Object.fromEntries(entries);
@@ -203,19 +204,17 @@ function validatePaths(section: ParsedSection, parentPath: string, seen: Set<str
  *
  * Content before the first h1 belongs to the root section.
  *
+ * A section is named by `{#id}` at the end of its heading, or — for a section
+ * without a heading, or one whose heading carries no id — by an attrs-only
+ * paragraph that opens its body. That paragraph is not part of the body.
+ *
  * Section bodies come back exactly as written; `compileStory` turns them into
  * precompiled templates for an output format.
  */
 export async function parseStorySource(source: string, options?: Partial<ParseStoryOptions>): Promise<ParsedStory> {
   const parseOptions = await resolveParseOptions(options);
 
-  const PLACEHOLDER_PREFIX = "PLACEHOLDER_";
   const idGenerator = new StableIdGenerator();
-  let placeholderIndex = 0;
-  const nextPlaceholderId = () => `${PLACEHOLDER_PREFIX}${placeholderIndex++}`;
-  const isPlaceholder = (id: string) => id.startsWith(PLACEHOLDER_PREFIX);
-  const rootPlaceholderId = nextPlaceholderId();
-
   const includedFrontMatters: FrontMatter[] = [];
   source = await expandIncludes(source, parseOptions, includedFrontMatters);
   source = source.replace(/^\ufeff/, "").replace(/\r\n?/g, "\n");
@@ -223,10 +222,13 @@ export async function parseStorySource(source: string, options?: Partial<ParseSt
   const md = new MarkdownIt({ html: true }).use(pluginAttrs).use(pluginFrontMatter, () => {});
   const tokens = md.parse(source, {});
 
+  const lines = source.split("\n");
   const headings: Heading[] = [];
   const scripts: SourceBlock[] = [];
   const styleBlocks: SourceBlock[] = [];
   const frontMatterRanges: [number, number][] = [];
+  /** Lines of the `{#id}` paragraphs that named a section; they are not part of any body. */
+  const sectionIdRanges: [number, number][] = [];
   /** Front-matter blocks in document order: the main file's first, then every included file's. */
   const frontMatters: FrontMatter[] = [];
 
@@ -239,32 +241,43 @@ export async function parseStorySource(source: string, options?: Partial<ParseSt
       }
     } else if (token.type === "heading_open" && /^h[1-6]$/.test(token.tag) && token.level === 0 && token.map) {
       const depth = parseInt(token.tag.charAt(1), 10);
-      let id = token.attrGet("id");
       let title = "";
       const nextToken = tokens[i + 1];
       if (nextToken && nextToken.type === "inline") {
         const content = nextToken.content.trim();
         title = content.replace(/(\s*\{[^{}]*\})+$/, "").trim();
-        if (!id) {
-          id = title;
-        }
-      }
-
-      if (id) {
-        if (id.includes(".")) {
-          throw new Error(`Section id must not contain "." to avoid ambiguity: ${id}`);
-        }
-        idGenerator.reserve(id);
-      } else {
-        id = nextPlaceholderId();
       }
 
       const lineno = token.map[0];
-      headings.push({ depth, id, title, lineno, bodyStart: title ? lineno : lineno + 1, chunk: false });
+      headings.push({
+        depth,
+        id: token.attrGet("id") ?? undefined,
+        title,
+        lineno,
+        bodyStart: title ? lineno : lineno + 1,
+        chunk: false,
+      });
     } else if (token.type === "hr" && token.level === 0 && token.map) {
       // A top-level separator opens an untitled section; its depth comes from the section it appears in.
       const lineno = token.map[0];
-      headings.push({ depth: 0, id: nextPlaceholderId(), title: "", lineno, bodyStart: lineno + 1, chunk: true });
+      headings.push({ depth: 0, title: "", lineno, bodyStart: lineno + 1, chunk: true });
+    } else if (token.type === "paragraph_open" && token.map) {
+      // An attrs-only paragraph that opens a section body names that section:
+      // `{#id}` under a heading or a separator, with nothing but blank lines between.
+      const heading = headings[headings.length - 1];
+      const inline = tokens[i + 1];
+      const id = token.attrGet("id");
+      if (
+        id &&
+        heading &&
+        !heading.id &&
+        inline?.type === "inline" &&
+        /^\s*\{[^{}]*\}\s*$/.test(inline.content) &&
+        lines.slice(heading.lineno + 1, token.map[0]).every((line) => !line.trim())
+      ) {
+        heading.id = id;
+        sectionIdRanges.push([token.map[0], token.map[1]]);
+      }
     } else if (token.type === "html_block" && token.map) {
       const matchScript = /^[\s]*<script>(.*)<\/script>[\s]*$/s.exec(token.content);
       if (matchScript) {
@@ -308,6 +321,18 @@ export async function parseStorySource(source: string, options?: Partial<ParseSt
     return !frontMatterRanges.some(([from, to]) => h.lineno >= from && h.lineno < to);
   });
 
+  // Reserve every written id before any id is generated, so a generated id can
+  // never collide with an id that appears further down the document.
+  for (const heading of filteredHeadings) {
+    const id = heading.id || heading.title;
+    if (id) {
+      if (id.includes(".")) {
+        throw new Error(`Section id must not contain "." to avoid ambiguity: ${id}`);
+      }
+      idGenerator.reserve(id);
+    }
+  }
+
   // ── Pass 2: build the section tree ───────────────────────────────────────
   // The root is a synthetic depth-0 node spanning the whole source, so every
   // section — root included — is built by the same rules in pass 3.
@@ -316,7 +341,7 @@ export async function parseStorySource(source: string, options?: Partial<ParseSt
   type SectionNode = { heading: Heading; children: SectionNode[]; index: number };
 
   const rootNode: SectionNode = {
-    heading: { depth: 0, id: rootPlaceholderId, title: "", lineno: 0, bodyStart: 0, chunk: false },
+    heading: { depth: 0, title: "", lineno: 0, bodyStart: 0, chunk: false },
     children: [],
     index: -1,
   };
@@ -348,19 +373,18 @@ export async function parseStorySource(source: string, options?: Partial<ParseSt
   });
 
   // ── Pass 3: build ParsedSection tree ──────────────────────────────────────
-  // Compute ignored line set (scripts + styles + frontmatter)
+  // Compute ignored line set (scripts + styles + frontmatter + section id lines)
   const ignoredLines = new Set<number>();
   for (const [from, to] of [
     ...scripts.map(({ from, to }) => [from, to] as [number, number]),
     ...styleBlocks.map(({ from, to }) => [from, to] as [number, number]),
     ...frontMatterRanges,
+    ...sectionIdRanges,
   ]) {
     for (let i = from; i < to; i++) {
       ignoredLines.add(i);
     }
   }
-
-  const lines = source.split("\n");
 
   /**
    * The line a childless section ends on: the first heading after it that is
@@ -383,8 +407,10 @@ export async function parseStorySource(source: string, options?: Partial<ParseSt
   }
 
   async function buildSection({ heading, children: childNodes, index }: SectionNode): Promise<ParsedSection> {
-    // Placeholders are resolved here, in document (pre-order) order, so generated ids stay stable.
-    const id = isPlaceholder(heading.id) ? idGenerator.next() : heading.id;
+    // Written ids were reserved up front; the rest are generated here, in
+    // document (pre-order) order, so generated ids stay stable. Ids are handed
+    // out before the first `await`, which keeps that order deterministic.
+    const id = heading.id || heading.title || idGenerator.next();
 
     // A section ends where its first child begins; a childless section ends at
     // the next heading that is not nested inside it.

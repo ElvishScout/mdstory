@@ -372,6 +372,82 @@ describe("parseStorySource", () => {
     });
   });
 
+  // -- section id paragraph --------------------------------------------------
+  describe("section id paragraph", () => {
+    it("names a section opened by a separator and drops the line from the body", async () => {
+      const src = ["# A {#a}", "", "one", "", "---", "{#chunk}", "", "two"].join("\n");
+      const r = await parse(src);
+      const [chunk] = r.root.children[0].children;
+      expect(chunk.id).toBe("chunk");
+      expect(chunk.title).toBe("");
+      expect(r.templateOf(chunk)).toBe("two");
+    });
+
+    it("names a heading section that carries no id and drops the line from the body", async () => {
+      const src = ["# A {#a}", "## B", "", "{#b}", "", "text"].join("\n");
+      const r = await parse(src);
+      const b = r.root.children[0].children[0];
+      expect(b.id).toBe("b");
+      expect(b.title).toBe("B");
+      expect(r.templateOf(b)).not.toContain("{#b}");
+      expect(r.templateOf(b)).toContain("## B");
+      expect(r.templateOf(b)).toContain("text");
+    });
+
+    it("accepts blank lines between the heading and the attrs paragraph", async () => {
+      const src = ["# A {#a}", "", "---", "", "{#chunk}", "", "two"].join("\n");
+      const r = await parse(src);
+      const [chunk] = r.root.children[0].children;
+      expect(chunk.id).toBe("chunk");
+      expect(r.templateOf(chunk)).toBe("two");
+    });
+
+    it("reserves an id given by an attrs paragraph when generating ids", async () => {
+      const src = ["# Story", "## ", "---", "{#id_1}", "", "two"].join("\n");
+      const r = await parse(src);
+      const children = r.root.children[0].children;
+      expect(children[0].id).toBe("id_2");
+      expect(children[0].children[0].id).toBe("id_1");
+    });
+
+    it("rejects an id containing '.'", async () => {
+      const src = ["# A {#a}", "", "---", "{#a.b}", "", "two"].join("\n");
+      await expect(parse(src)).rejects.toThrow(/must not contain "\."/);
+    });
+
+    it("leaves an attrs paragraph that is not the first block of the body alone", async () => {
+      const src = ["# A", "", "body", "", "{#not-an-id}", "", "more"].join("\n");
+      const r = await parse(src);
+      const a = r.root.children[0];
+      expect(a.id).toBe("A");
+      expect(r.templateOf(a)).toContain("{#not-an-id}");
+    });
+
+    it("leaves an attrs paragraph alone when the section already has an id", async () => {
+      const src = ["# A {#a}", "", "{#b}", "", "text"].join("\n");
+      const r = await parse(src);
+      const a = r.root.children[0];
+      expect(a.id).toBe("a");
+      expect(r.templateOf(a)).toContain("{#b}");
+    });
+
+    it("leaves an attrs paragraph without an id alone", async () => {
+      const src = ["# A {#a}", "", "one", "", "---", "{.chunk}", "", "two"].join("\n");
+      const r = await parse(src);
+      const [chunk] = r.root.children[0].children;
+      expect(chunk.id).toMatch(/^id_\d+$/);
+      expect(r.templateOf(chunk)).toContain("{.chunk}");
+    });
+
+    it("does not name a section from an attrs paragraph before the first heading", async () => {
+      const src = ["{#root}", "", "preamble", "", "# A {#a}", "", "text"].join("\n");
+      const r = await parse(src);
+      expect(r.root.id).toMatch(/^id_\d+$/);
+      expect(r.templateOf(r.root)).toContain("{#root}");
+      expect(r.root.children[0].id).toBe("a");
+    });
+  });
+
   // -- separators ------------------------------------------------------------
   describe("separators", () => {
     it("opens an untitled child section at a top-level separator", async () => {
