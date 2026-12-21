@@ -37,7 +37,7 @@ describe("compiler", () => {
   describe("compiled templates", () => {
     it("compiles every section for markdown by default", async () => {
       const r = compileStory(await parse("# Story\n\nHello {{name}}."));
-      const story = r.root.children[0];
+      const story = r.root.children![0];
       expect(story.template.format).toBe("markdown");
       expect(story.template.source).toContain("Hello ");
       // Markdown output keeps values verbatim — no escaping in the compiled source.
@@ -46,14 +46,14 @@ describe("compiler", () => {
 
     it("compiles for the requested format", async () => {
       const r = compileStory(await parse("# Story\n\nHello {{name}}."), { format: "html" });
-      const story = r.root.children[0];
+      const story = r.root.children![0];
       expect(story.template.format).toBe("html");
       expect(story.template.source).toContain("escapeExpression");
     });
 
     it("renders markdown into the compiled source for html", async () => {
       const r = compileStory(await parse("# Story\n\nHello **{{name}}**."), { format: "html" });
-      const source = r.root.children[0].template.source;
+      const source = r.root.children![0].template.source;
       expect(source).toContain("<h1>Story</h1>");
       expect(source).toContain("<strong>");
       // The expression survived markdown rendering and still compiles to a lookup.
@@ -62,7 +62,7 @@ describe("compiler", () => {
 
     it("leaves markdown alone for markdown", async () => {
       const r = compileStory(await parse("# Story\n\nHello **{{name}}**."));
-      const source = r.root.children[0].template.source;
+      const source = r.root.children![0].template.source;
       expect(source).toContain("**");
       expect(source).not.toContain("<strong>");
     });
@@ -86,7 +86,7 @@ describe("compiler", () => {
 
     it("leaves the bodies exactly as written until compiled", async () => {
       const r = await parse("# Story\n\n{{#if}}unclosed");
-      expect(r.root.children[0].template).toBe("# Story\n\n{{#if}}unclosed");
+      expect(r.root.children![0].template).toBe("# Story\n\n{{#if}}unclosed");
     });
   });
 

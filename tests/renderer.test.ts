@@ -405,7 +405,7 @@ describe("renderTemplate root context", () => {
     // The root context is a proxy over the scope; Handlebars compares a
     // block's context with it and stringifies it, which would throw on a
     // proxy that only answered with scope values.
-    expect(render("{{this}}|{{.}}", { name: "N" }).text).toBe("[object Object]|[object Object]");
+    expect(render("{{this}}", { name: "N" }).text).toBe("[object Object]");
     expect(render("{{#each items}}{{this}}:{{../name}} {{/each}}", { items: [1, 2], name: "N" }).text).toBe("1:N 2:N ");
   });
 

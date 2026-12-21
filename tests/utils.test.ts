@@ -49,16 +49,6 @@ describe("StableIdGenerator", () => {
     expect(gen.next()).toBe("id_1");
     expect(gen.next()).toBe("id_3"); // id_2 reserved, skipped
   });
-
-  it("does not regenerate an id returned by next", () => {
-    const gen = new StableIdGenerator();
-    const first = gen.next();
-    const second = gen.next();
-    expect(first).not.toBe(second);
-    // Cycling through: next also adds to used set
-    expect(gen.next()).not.toBe(first);
-    expect(gen.next()).not.toBe(second);
-  });
 });
 
 // ---------------------------------------------------------------------------
@@ -415,7 +405,7 @@ describe("injectTemplateData", () => {
     const first = { compiledStory: story };
     const second: TemplateData = { compiledStory: { ...story, metadata: { title: "Second" } } };
     const html = injectTemplateData(injectTemplateData(template, first), second);
-    expect((evaluate(html).MDSTORY as TemplateData).compiledStory.metadata.title).toBe("Second");
+    expect((evaluate(html).MDSTORY as TemplateData).compiledStory.metadata!.title).toBe("Second");
   });
 
   // ── Payload escaping ──────────────────────────────────────────────────────

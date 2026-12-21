@@ -1,0 +1,10 @@
+{
+  "extends": "./tsconfig.app.json",
+  "compilerOptions": {
+    "composite": true,
+    "noEmit": true,
+    "tsBuildInfoFile": "./node_modules/.tmp/tsconfig.test.tsbuildinfo",
+    "rootDir": "."
+  },
+  "include": ["./src/**/*.ts", "./tests/**/*.ts", "./package.json"]
+}

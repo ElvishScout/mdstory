@@ -3,8 +3,8 @@ import { LayeredScopeView } from "../src/core/session.js";
 import type { Scope } from "../src/core/definitions.js";
 
 function makeView(assets?: Scope) {
-  const root = { name: "root", items: [1, 2, 3] };
-  const leaf = { local: "leaf" };
+  const root: Scope = { name: "root", items: [1, 2, 3] };
+  const leaf: Scope = { local: "leaf" };
   return { view: new LayeredScopeView(["a"], [root, leaf], assets), root, leaf };
 }
 
@@ -31,9 +31,8 @@ describe("LayeredScopeView context", () => {
     // Handlebars compares a block's context with the root one (`wrapProgram`)
     // and stringifies the context; both throw on a proxy that only ever
     // answers with scope values.
-    expect(1 != context).toBe(true);
+    expect(1 != (context as unknown)).toBe(true);
     expect(String(context)).toBe("[object Object]");
-    expect(`${context}`).toBe("[object Object]");
     expect(context.toString).toBe(Object.prototype.toString);
 
     // Reachable through the prototype, but never an own property.

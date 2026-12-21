@@ -462,6 +462,9 @@ describe("navigation choices", () => {
     const gen = (await makeStory(STORY)).session().play(OPTIONS);
     await gen.next(); // root
     const atA = await gen.next({ type: "continue" });
+    if (atA.done) {
+      throw new Error("Expected a step, but the story ended.");
+    }
     expect(atA.value.navs).toEqual([
       { target: "", text: "go" },
       { target: null, text: "end" },

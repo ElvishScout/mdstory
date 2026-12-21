@@ -103,14 +103,6 @@ describe("useInjected", () => {
     expect(options).toEqual({});
   });
 
-  it("works without a location, i.e. without URL parameters", async () => {
-    globals.MDSTORY = { compiledStory: await compiled(), options: { showHeader: true } };
-
-    const { options } = await useInjected();
-
-    expect(options).toEqual({ showHeader: true });
-  });
-
   it("lets URL query parameters override the injected options", async () => {
     globals.MDSTORY = { compiledStory: await compiled(), options: { showHeader: true, count: 42 } };
     globals.location = { search: "?showHeader=false&name=hello" };

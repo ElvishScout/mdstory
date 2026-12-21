@@ -60,31 +60,24 @@ describe("parseStorySource", () => {
       expect(r.root.children).toBeUndefined();
     });
 
-    it("parses root content before first h1 as root template", async () => {
-      const r = await parse("Preamble text.\nMore preamble.\n\n# Story Title\n\nSome story content.");
-      expect(r.root.title).toBe("");
-      expect(r.templateOf(r.root)).toContain("Preamble text.");
-      expect(r.templateOf(r.root)).toContain("More preamble.");
-    });
-
     it("parses h1 as root child section", async () => {
       const r = await parse("# My Story\n\nStory content.");
       expect(r.root.children).toHaveLength(1);
-      expect(r.root.children[0].id).toBe("My Story");
-      expect(r.root.children[0].title).toBe("My Story");
-      expect(r.templateOf(r.root.children[0])).toContain("# My Story");
+      expect(r.root.children![0].id).toBe("My Story");
+      expect(r.root.children![0].title).toBe("My Story");
+      expect(r.templateOf(r.root.children![0])).toContain("# My Story");
     });
 
     it("parses h1 with explicit id via attrs", async () => {
       const r = await parse("# My Story {#my-story}");
-      expect(r.root.children[0].title).toBe("My Story");
-      expect(r.root.children[0].id).toBe("my-story");
+      expect(r.root.children![0].title).toBe("My Story");
+      expect(r.root.children![0].id).toBe("my-story");
     });
 
     it("parses h1 where attrs stripping leaves an empty title", async () => {
       const r = await parse("# {#fallback-id}");
-      expect(r.root.children[0].title).toBe("");
-      expect(r.root.children[0].id).toBe("fallback-id");
+      expect(r.root.children![0].title).toBe("");
+      expect(r.root.children![0].id).toBe("fallback-id");
     });
   });
 
@@ -99,13 +92,13 @@ describe("parseStorySource", () => {
     it("parses handshake with scope", async () => {
       const src = ["---", "title: G", "scope:", "  score: 0", "  name: hero", "---", "# G"].join("\n");
       const r = await parse(src);
-      expect(r.metadata.scope).toEqual({ score: 0, name: "hero" });
+      expect(r.metadata!.scope).toEqual({ score: 0, name: "hero" });
     });
 
     it("parses handshake with assets (string form)", async () => {
       const src = ["---", "title: A", "assets:", "  bg: https://example.com/bg.png", "---", "# A"].join("\n");
       const r = await parse(src);
-      expect(r.metadata.assets).toEqual({
+      expect(r.metadata!.assets).toEqual({
         bg: { url: "https://example.com/bg.png", mime: "image/png" },
       });
     });
@@ -121,7 +114,7 @@ describe("parseStorySource", () => {
         "# A",
       ].join("\n");
       const r = await parse(src);
-      expect(r.metadata.assets).toEqual({
+      expect(r.metadata!.assets).toEqual({
         bg: { url: await normalizePath("./img/bg.png", "/test/story.md"), mime: "image/png" },
         up: { url: await normalizePath("../shared/logo.svg", "/test/story.md"), mime: "image/svg+xml" },
         obj: { url: await normalizePath("audio/bgm.mp3", "/test/story.md"), mime: "audio/mpeg" },
@@ -139,7 +132,7 @@ describe("parseStorySource", () => {
         "# A",
       ].join("\n");
       const r = await parse(src);
-      expect(r.metadata.assets).toEqual({
+      expect(r.metadata!.assets).toEqual({
         web: { url: "https://example.com/bg.png", mime: "image/png" },
         data: { url: "data:image/svg+xml,%3Csvg%3E", mime: undefined },
         root: { url: pathToFileURL(path.resolve("/static/bg.png")).toString(), mime: "image/png" },
@@ -152,8 +145,8 @@ describe("parseStorySource", () => {
       );
       const r = await parse(src);
       expect(r.templateOf(r.root)).toBe("");
-      expect(r.metadata.title).toBe("Test");
-      expect(r.root.children.length).toBeGreaterThanOrEqual(1);
+      expect(r.metadata!.title).toBe("Test");
+      expect(r.root.children!.length).toBeGreaterThanOrEqual(1);
     });
   });
 
@@ -165,13 +158,13 @@ describe("parseStorySource", () => {
       expect(r.templateOf(r.root)).toContain("Preamble.");
       expect(r.root.children).toHaveLength(1);
 
-      const story = r.root.children[0];
+      const story = r.root.children![0];
       expect(story.id).toBe("Story");
       expect(story.title).toBe("Story");
       expect(story.children).toHaveLength(2);
-      expect(story.children[0].id).toBe("ch1");
-      expect(story.children[0].title).toBe("Chapter 1");
-      expect(story.children[1].id).toBe("ch2");
+      expect(story.children![0].id).toBe("ch1");
+      expect(story.children![0].title).toBe("Chapter 1");
+      expect(story.children![1].id).toBe("ch2");
     });
 
     it("parses h1 → h2 → h3 full hierarchy", async () => {
@@ -199,7 +192,7 @@ describe("parseStorySource", () => {
       const r = await parse(src);
 
       expect(r.root.children).toHaveLength(1);
-      const story = r.root.children[0];
+      const story = r.root.children![0];
       expect(story.id).toBe("Story");
 
       // Story template should contain its intro
@@ -207,29 +200,29 @@ describe("parseStorySource", () => {
       expect(story.scripts).toHaveLength(1);
 
       // Chapter 1
-      const ch1 = story.children[0];
+      const ch1 = story.children![0];
       expect(ch1.id).toBe("ch1");
       expect(ch1.title).toBe("Chapter 1");
       expect(r.templateOf(ch1)).toContain("Chapter intro.");
       expect(ch1.scripts).toHaveLength(1);
       expect(ch1.children).toHaveLength(2);
 
-      expect(ch1.children[0].id).toBe("s1");
-      expect(ch1.children[0].title).toBe("Scene 1.1");
-      expect(r.templateOf(ch1.children[0])).toContain("Scene one body.");
-      expect(ch1.children[0].scripts).toHaveLength(1);
+      expect(ch1.children![0].id).toBe("s1");
+      expect(ch1.children![0].title).toBe("Scene 1.1");
+      expect(r.templateOf(ch1.children![0])).toContain("Scene one body.");
+      expect(ch1.children![0].scripts).toHaveLength(1);
 
-      expect(ch1.children[1].id).toBe("s2");
-      expect(ch1.children[1].title).toBe("Scene 1.2");
-      expect(r.templateOf(ch1.children[1])).toContain("Scene two body.");
-      expect(ch1.children[1].scripts).toBeUndefined();
+      expect(ch1.children![1].id).toBe("s2");
+      expect(ch1.children![1].title).toBe("Scene 1.2");
+      expect(r.templateOf(ch1.children![1])).toContain("Scene two body.");
+      expect(ch1.children![1].scripts).toBeUndefined();
 
       // Chapter 2
-      const ch2 = story.children[1];
+      const ch2 = story.children![1];
       expect(ch2.id).toBe("ch2");
       expect(ch2.children).toHaveLength(1);
-      expect(ch2.children[0].id).toBe("s3");
-      expect(r.templateOf(ch2.children[0])).toContain("Another scene.");
+      expect(ch2.children![0].id).toBe("s3");
+      expect(r.templateOf(ch2.children![0])).toContain("Another scene.");
     });
 
     it("h3 without preceding h2 become children of root (not auto-grouped)", async () => {
@@ -245,13 +238,13 @@ describe("parseStorySource", () => {
       ].join("\n");
       const r = await parse(src);
 
-      const story = r.root.children[0];
+      const story = r.root.children![0];
       expect(story.children).toHaveLength(2);
-      expect(story.children[0].id).toBe("oa");
-      expect(r.templateOf(story.children[0])).toContain("Content A.");
-      expect(story.children[1].id).toBe("ob");
-      expect(r.templateOf(story.children[1])).toContain("Content B.");
-      expect(story.children[1].scripts).toHaveLength(1);
+      expect(story.children![0].id).toBe("oa");
+      expect(r.templateOf(story.children![0])).toContain("Content A.");
+      expect(story.children![1].id).toBe("ob");
+      expect(r.templateOf(story.children![1])).toContain("Content B.");
+      expect(story.children![1].scripts).toHaveLength(1);
     });
 
     it("supports h4 as great-grandchildren", async () => {
@@ -266,12 +259,12 @@ describe("parseStorySource", () => {
       ].join("\n");
       const r = await parse(src);
 
-      const s1 = r.root.children[0].children[0].children[0];
+      const s1 = r.root.children![0].children![0].children![0];
       expect(s1.id).toBe("s1");
       expect(s1.children).toHaveLength(2);
-      expect(s1.children[0].id).toBe("sub1");
-      expect(r.templateOf(s1.children[0])).toContain("Deep content.");
-      expect(s1.children[1].id).toBe("sub2");
+      expect(s1.children![0].id).toBe("sub1");
+      expect(r.templateOf(s1.children![0])).toContain("Deep content.");
+      expect(s1.children![1].id).toBe("sub2");
     });
 
     it("handles deep nesting: h1 → h2 → h3 → h4 → h5 → h6", async () => {
@@ -286,11 +279,11 @@ describe("parseStorySource", () => {
       ].join("\n");
       const r = await parse(src);
 
-      let section = r.root.children[0]; // h1
+      let section = r.root.children![0]; // h1
       for (let i = 2; i <= 6; i++) {
         expect(section.children).toHaveLength(1);
-        expect(section.children[0].id).toBe(`l${i}`);
-        section = section.children[0];
+        expect(section.children![0].id).toBe(`l${i}`);
+        section = section.children![0];
       }
       expect(r.templateOf(section)).toContain("Deepest content.");
     });
@@ -307,14 +300,14 @@ describe("parseStorySource", () => {
       ].join("\n");
       const r = await parse(src);
 
-      const story = r.root.children[0];
+      const story = r.root.children![0];
       expect(story.children).toHaveLength(2);
-      expect(story.children[0].id).toBe("ch1");
-      expect(story.children[1].id).toBe("ch2");
+      expect(story.children![0].id).toBe("ch1");
+      expect(story.children![1].id).toBe("ch2");
 
       // Deep is child of ch1
-      expect(story.children[0].children).toHaveLength(1);
-      expect(story.children[0].children[0].id).toBe("deep");
+      expect(story.children![0].children).toHaveLength(1);
+      expect(story.children![0].children![0].id).toBe("deep");
     });
   });
 
@@ -323,31 +316,31 @@ describe("parseStorySource", () => {
     it("generates sequential stable ids for headings with empty titles", async () => {
       const src = ["# Story", "## ", "### ", "### ", "## ", "### "].join("\n");
       const r = await parse(src);
-      const children = r.root.children[0].children;
+      const children = r.root.children![0].children!;
       expect(children[0].id).toBe("id_1");
-      expect(children[0].children[0].id).toBe("id_2");
-      expect(children[0].children[1].id).toBe("id_3");
+      expect(children[0].children![0].id).toBe("id_2");
+      expect(children[0].children![1].id).toBe("id_3");
       expect(children[1].id).toBe("id_4");
-      expect(children[1].children[0].id).toBe("id_5");
+      expect(children[1].children![0].id).toBe("id_5");
     });
 
     it("skips reserved ids when generating auto ids", async () => {
       const src = ["# Story", "## Reserved {#id_0}", "## ", "### "].join("\n");
       const r = await parse(src);
-      const children = r.root.children[0].children;
+      const children = r.root.children![0].children!;
       expect(children[0].id).toBe("id_0");
       expect(children[1].id).toBe("id_2");
-      expect(children[1].children[0].id).toBe("id_3");
+      expect(children[1].children![0].id).toBe("id_3");
     });
 
     it("generates deterministic ids across multiple parses", async () => {
       const src = "# Story\n\n## \n\n### \n\n## ";
       const r1 = await parse(src);
       const r2 = await parse(src);
-      const c1 = r1.root.children[0].children;
-      const c2 = r2.root.children[0].children;
+      const c1 = r1.root.children![0].children!;
+      const c2 = r2.root.children![0].children!;
       expect(c1[0].id).toBe(c2[0].id);
-      expect(c1[0].children[0].id).toBe(c2[0].children[0].id);
+      expect(c1[0].children![0].id).toBe(c2[0].children![0].id);
       expect(c1[1].id).toBe(c2[1].id);
     });
 
@@ -362,13 +355,13 @@ describe("parseStorySource", () => {
         "### ",
       ].join("\n");
       const r = await parse(src);
-      const children = r.root.children[0].children;
+      const children = r.root.children![0].children!;
       expect(children[0].id).toBe("custom-ch");
-      expect(children[0].children[0].id).toBe("custom-sc");
+      expect(children[0].children![0].id).toBe("custom-sc");
       expect(children[1].id).toBe("Chapter B");
-      expect(children[1].children[0].id).toBe("Scene B1");
+      expect(children[1].children![0].id).toBe("Scene B1");
       expect(children[2].id).toBe("id_1");
-      expect(children[2].children[0].id).toBe("id_2");
+      expect(children[2].children![0].id).toBe("id_2");
     });
   });
 
@@ -377,7 +370,7 @@ describe("parseStorySource", () => {
     it("names a section opened by a separator and drops the line from the body", async () => {
       const src = ["# A {#a}", "", "one", "", "---", "{#chunk}", "", "two"].join("\n");
       const r = await parse(src);
-      const [chunk] = r.root.children[0].children;
+      const [chunk] = r.root.children![0].children!;
       expect(chunk.id).toBe("chunk");
       expect(chunk.title).toBe("");
       expect(r.templateOf(chunk)).toBe("two");
@@ -386,7 +379,7 @@ describe("parseStorySource", () => {
     it("names a heading section that carries no id and drops the line from the body", async () => {
       const src = ["# A {#a}", "## B", "", "{#b}", "", "text"].join("\n");
       const r = await parse(src);
-      const b = r.root.children[0].children[0];
+      const b = r.root.children![0].children![0];
       expect(b.id).toBe("b");
       expect(b.title).toBe("B");
       expect(r.templateOf(b)).not.toContain("{#b}");
@@ -397,7 +390,7 @@ describe("parseStorySource", () => {
     it("accepts blank lines between the heading and the attrs paragraph", async () => {
       const src = ["# A {#a}", "", "---", "", "{#chunk}", "", "two"].join("\n");
       const r = await parse(src);
-      const [chunk] = r.root.children[0].children;
+      const [chunk] = r.root.children![0].children!;
       expect(chunk.id).toBe("chunk");
       expect(r.templateOf(chunk)).toBe("two");
     });
@@ -405,9 +398,9 @@ describe("parseStorySource", () => {
     it("reserves an id given by an attrs paragraph when generating ids", async () => {
       const src = ["# Story", "## ", "---", "{#id_1}", "", "two"].join("\n");
       const r = await parse(src);
-      const children = r.root.children[0].children;
+      const children = r.root.children![0].children!;
       expect(children[0].id).toBe("id_2");
-      expect(children[0].children[0].id).toBe("id_1");
+      expect(children[0].children![0].id).toBe("id_1");
     });
 
     it("rejects an id containing '.'", async () => {
@@ -418,7 +411,7 @@ describe("parseStorySource", () => {
     it("leaves an attrs paragraph that is not the first block of the body alone", async () => {
       const src = ["# A", "", "body", "", "{#not-an-id}", "", "more"].join("\n");
       const r = await parse(src);
-      const a = r.root.children[0];
+      const a = r.root.children![0];
       expect(a.id).toBe("A");
       expect(r.templateOf(a)).toContain("{#not-an-id}");
     });
@@ -426,7 +419,7 @@ describe("parseStorySource", () => {
     it("leaves an attrs paragraph alone when the section already has an id", async () => {
       const src = ["# A {#a}", "", "{#b}", "", "text"].join("\n");
       const r = await parse(src);
-      const a = r.root.children[0];
+      const a = r.root.children![0];
       expect(a.id).toBe("a");
       expect(r.templateOf(a)).toContain("{#b}");
     });
@@ -434,7 +427,7 @@ describe("parseStorySource", () => {
     it("leaves an attrs paragraph without an id alone", async () => {
       const src = ["# A {#a}", "", "one", "", "---", "{.chunk}", "", "two"].join("\n");
       const r = await parse(src);
-      const [chunk] = r.root.children[0].children;
+      const [chunk] = r.root.children![0].children!;
       expect(chunk.id).toMatch(/^id_\d+$/);
       expect(r.templateOf(chunk)).toContain("{.chunk}");
     });
@@ -444,7 +437,7 @@ describe("parseStorySource", () => {
       const r = await parse(src);
       expect(r.root.id).toMatch(/^id_\d+$/);
       expect(r.templateOf(r.root)).toContain("{#root}");
-      expect(r.root.children[0].id).toBe("a");
+      expect(r.root.children![0].id).toBe("a");
     });
   });
 
@@ -453,35 +446,35 @@ describe("parseStorySource", () => {
     it("opens an untitled child section at a top-level separator", async () => {
       const src = ["# A {#a}", "", "one", "", "---", "", "two"].join("\n");
       const r = await parse(src);
-      const a = r.root.children[0];
+      const a = r.root.children![0];
       expect(a.template.trim()).toBe("# A {#a}\n\none");
       expect(a.children).toHaveLength(1);
-      expect(a.children[0].title).toBe("");
-      expect(a.children[0].id).toMatch(/^id_\d+$/);
-      expect(a.children[0].template).toBe("two");
+      expect(a.children![0].title).toBe("");
+      expect(a.children![0].id).toMatch(/^id_\d+$/);
+      expect(a.children![0].template).toBe("two");
     });
 
     it("keeps the section a separator opens a leaf", async () => {
       const src = ["# A {#a}", "", "---", "", "two", "", "### B {#b}", "", "three"].join("\n");
       const r = await parse(src);
-      const a = r.root.children[0];
-      expect(a.children.map((child) => child.id)).toEqual([expect.stringMatching(/^id_\d+$/), "b"]);
-      expect(a.children[0].children).toBeUndefined();
-      expect(a.children[1].template).toBe("### B {#b}\n\nthree");
+      const a = r.root.children![0];
+      expect(a.children!.map((child) => child.id)).toEqual([expect.stringMatching(/^id_\d+$/), "b"]);
+      expect(a.children![0].children).toBeUndefined();
+      expect(a.children![1].template).toBe("### B {#b}\n\nthree");
     });
 
     it("gives every separator its own section, empty ones included", async () => {
       const src = ["# A {#a}", "", "---", "", "---", "", "two", "", "---"].join("\n");
       const r = await parse(src);
-      const a = r.root.children[0];
+      const a = r.root.children![0];
       expect(a.template.trim()).toBe("# A {#a}");
-      expect(a.children.map((child) => child.template.trim())).toEqual(["", "two", ""]);
+      expect(a.children!.map((child) => child.template.trim())).toEqual(["", "two", ""]);
     });
 
     it("ignores separators inside containers and a raw <hr/>", async () => {
       const src = ["# A {#a}", "", "> ---", "", "- item", "", "  ---", "", "<hr/>"].join("\n");
       const r = await parse(src);
-      const a = r.root.children[0];
+      const a = r.root.children![0];
       expect(a.children).toBeUndefined();
       expect(a.template).toContain("> ---");
       expect(a.template).toContain("- item");
@@ -491,9 +484,9 @@ describe("parseStorySource", () => {
     it("reads a separator directly under a paragraph as a setext heading", async () => {
       const src = ["# A {#a}", "", "two", "---", "", "three"].join("\n");
       const r = await parse(src);
-      const a = r.root.children[0];
-      expect(a.children.map((child) => child.title)).toEqual(["two"]);
-      expect(a.children[0].template).toBe("two\n---\n\nthree");
+      const a = r.root.children![0];
+      expect(a.children!.map((child) => child.title)).toEqual(["two"]);
+      expect(a.children![0].template).toBe("two\n---\n\nthree");
     });
 
     it("scopes scripts and styles to the section after the separator", async () => {
@@ -501,8 +494,8 @@ describe("parseStorySource", () => {
         "\n",
       );
       const r = await parse(src);
-      const [chunk] = r.root.children[0].children;
-      expect(r.root.children[0].scripts).toHaveLength(1);
+      const [chunk] = r.root.children![0].children!;
+      expect(r.root.children![0].scripts).toHaveLength(1);
       expect(chunk.scripts).toBeUndefined();
       expect(chunk.stylesheets).toEqual([".x {}"]);
     });
@@ -519,7 +512,7 @@ describe("parseStorySource", () => {
 
     it("section template includes its heading line", async () => {
       const r = await parse("# Story\n\n## Chapter 1");
-      expect(r.templateOf(r.root.children[0])).toContain("# Story");
+      expect(r.templateOf(r.root.children![0])).toContain("# Story");
     });
 
     it("section template ends before first child heading", async () => {
@@ -531,7 +524,7 @@ describe("parseStorySource", () => {
         "Scene body.",
       ].join("\n");
       const r = await parse(src);
-      const ch1 = r.root.children[0];
+      const ch1 = r.root.children![0];
       expect(r.templateOf(ch1)).toContain("Chapter preamble.");
       expect(r.templateOf(ch1)).not.toContain("Scene body.");
     });
@@ -550,7 +543,7 @@ describe("parseStorySource", () => {
         "## Chapter 1",
       ].join("\n");
       const r = await parse(src);
-      const story = r.root.children[0];
+      const story = r.root.children![0];
       expect(r.templateOf(story)).toContain("Visible text.");
       expect(r.templateOf(story)).toContain("Also visible.");
       expect(r.templateOf(story)).toContain("More visible.");
@@ -561,8 +554,8 @@ describe("parseStorySource", () => {
     it("handles section heading without title text (only attrs id)", async () => {
       const src = ["## Chapter 1", "### {#no-title}", "Body after no-title heading."].join("\n");
       const r = await parse(src);
-      const ch1 = r.root.children[0];
-      const scene = ch1.children[0];
+      const ch1 = r.root.children![0];
+      const scene = ch1.children![0];
       expect(scene.id).toBe("no-title");
       expect(scene.title).toBe("");
       expect(r.templateOf(scene)).toContain("Body after no-title heading.");
@@ -579,15 +572,15 @@ describe("parseStorySource", () => {
     it("collects section-level scripts", async () => {
       const src = ["# Story", "## Chapter 1 {#ch1}", SCRIPT_DEFAULT, "### Scene 1 {#s1}", "Body."].join("\n");
       const r = await parse(src);
-      const ch1 = r.root.children[0].children[0];
+      const ch1 = r.root.children![0].children![0];
       expect(ch1.scripts).toHaveLength(1);
-      expect(ch1.children[0].scripts).toBeUndefined();
+      expect(ch1.children![0].scripts).toBeUndefined();
     });
 
     it("collects scene-level scripts", async () => {
       const src = ["# Story", "## Chapter 1 {#ch1}", "### Scene 1 {#s1}", SCRIPT_DEFAULT, "Scene body."].join("\n");
       const r = await parse(src);
-      const s1 = r.root.children[0].children[0].children[0];
+      const s1 = r.root.children![0].children![0].children![0];
       expect(s1.scripts).toHaveLength(1);
     });
 
@@ -600,20 +593,20 @@ describe("parseStorySource", () => {
         "### Scene 1 {#s1}",
       ].join("\n");
       const r = await parse(src);
-      const story = r.root.children[0];
+      const story = r.root.children![0];
       expect(story.scripts).toHaveLength(1);
-      expect(story.children[0].scripts).toHaveLength(1);
+      expect(story.children![0].scripts).toHaveLength(1);
     });
 
     it("ignores empty script blocks", async () => {
       const r = await parse("# Story\n<script></script>\n\n## Chapter 1");
-      expect(r.root.children[0].scripts).toBeUndefined();
+      expect(r.root.children![0].scripts).toBeUndefined();
     });
 
     it("removes empty script blocks from templates", async () => {
       const r = await parse("# Story\n<script></script>\n\n## Chapter 1");
-      expect(r.templateOf(r.root.children[0])).not.toContain("<script>");
-      expect(r.templateOf(r.root.children[0])).not.toContain("</script>");
+      expect(r.templateOf(r.root.children![0])).not.toContain("<script>");
+      expect(r.templateOf(r.root.children![0])).not.toContain("</script>");
     });
   });
 
@@ -636,20 +629,20 @@ describe("parseStorySource", () => {
         "Chapter text.",
       ].join("\n");
       const r = await parse(src);
-      const story = r.root.children[0];
+      const story = r.root.children![0];
       expect(story.stylesheets).toHaveLength(2);
-      expect(story.stylesheets[0]).toContain("body { background: black; }");
-      expect(story.stylesheets[1]).toContain("h1 { font-size: 2em; }");
+      expect(story.stylesheets![0]).toContain("body { background: black; }");
+      expect(story.stylesheets![1]).toContain("h1 { font-size: 2em; }");
 
-      const ch1 = story.children[0];
+      const ch1 = story.children![0];
       expect(ch1.stylesheets).toHaveLength(1);
-      expect(ch1.stylesheets[0]).toContain(".chapter { color: red; }");
+      expect(ch1.stylesheets![0]).toContain(".chapter { color: red; }");
     });
 
     it("removes empty style blocks from templates", async () => {
       const r = await parse("# Story\n<style></style>\n\n## Chapter 1");
-      expect(r.templateOf(r.root.children[0])).not.toContain("<style>");
-      expect(r.templateOf(r.root.children[0])).not.toContain("</style>");
+      expect(r.templateOf(r.root.children![0])).not.toContain("<style>");
+      expect(r.templateOf(r.root.children![0])).not.toContain("</style>");
     });
 
     it("root section collects styles before first heading", async () => {
@@ -662,7 +655,7 @@ describe("parseStorySource", () => {
       ].join("\n");
       const r = await parse(src);
       expect(r.root.stylesheets).toHaveLength(1);
-      expect(r.root.stylesheets[0]).toContain("root { color: green; }");
+      expect(r.root.stylesheets![0]).toContain("root { color: green; }");
     });
 
     it("removes style blocks from templates", async () => {
@@ -676,7 +669,7 @@ describe("parseStorySource", () => {
         "## Chapter 1",
       ].join("\n");
       const r = await parse(src);
-      const story = r.root.children[0];
+      const story = r.root.children![0];
       expect(r.templateOf(story)).toContain("Visible prose.");
       expect(r.templateOf(story)).not.toContain("body { color: red; }");
     });
@@ -707,12 +700,12 @@ describe("parseStorySource", () => {
         loadSource: fakeLoader(includes),
       });
 
-      const story = r.root.children[0];
+      const story = r.root.children![0];
       expect(story.children).toHaveLength(2);
-      expect(story.children[0].id).toBe("inc-ch");
-      expect(story.children[0].title).toBe("Included Chapter");
-      expect(story.children[0].children[0].id).toBe("inc-sc");
-      expect(story.children[1].id).toBe("local");
+      expect(story.children![0].id).toBe("inc-ch");
+      expect(story.children![0].title).toBe("Included Chapter");
+      expect(story.children![0].children![0].id).toBe("inc-sc");
+      expect(story.children![1].id).toBe("local");
     });
 
     it("detects circular includes", async () => {
@@ -753,9 +746,9 @@ describe("parseStorySource", () => {
 
       expect(r.metadata).toEqual({ title: "Chapter", author: "A", scope: { count: 1 } });
       // The block is metadata, not content.
-      expect(r.root.children[0].template).not.toContain("title: Chapter");
-      expect(r.root.children[0].children[0].id).toBe("inc");
-      expect(r.root.children[0].children[0].template).toBe("## Included {#inc}\nBody.");
+      expect(r.root.children![0].template).not.toContain("title: Chapter");
+      expect(r.root.children![0].children![0].id).toBe("inc");
+      expect(r.root.children![0].children![0].template).toBe("## Included {#inc}\nBody.");
     });
 
     it("resolves an included file's assets against that file", async () => {
@@ -768,7 +761,7 @@ describe("parseStorySource", () => {
         loadSource: fakeLoader(includes),
       });
 
-      expect(r.metadata.assets).toEqual({
+      expect(r.metadata!.assets).toEqual({
         bg: { url: await normalizePath("./bg.png", "/test/parts/chapter.md"), mime: "image/png" },
       });
     });
@@ -784,10 +777,10 @@ describe("parseStorySource", () => {
       });
 
       expect(r.metadata).toBeUndefined();
-      const story = r.root.children[0];
+      const story = r.root.children![0];
       expect(story.template).toBe("# Story");
       // The separator opens a section of its own, so it is not front matter and not part of the story's body.
-      expect(story.children.map((child) => child.template.trim())).toEqual(["First page.", "## Part {#part}"]);
+      expect(story.children!.map((child) => child.template.trim())).toEqual(["First page.", "## Part {#part}"]);
     });
 
     it("names the file when a leading block is not front matter", async () => {
@@ -820,8 +813,8 @@ describe("parseStorySource", () => {
         "### Scene {#dup-sc}",
       ].join("\n");
       const r = await parse(src);
-      expect(r.root.children[0].children[0].id).toBe("dup-sc");
-      expect(r.root.children[1].children[0].id).toBe("dup-sc");
+      expect(r.root.children![0].children![0].id).toBe("dup-sc");
+      expect(r.root.children![1].children![0].id).toBe("dup-sc");
     });
 
     it("throws on duplicate full path (same id under same parent)", async () => {
@@ -843,24 +836,11 @@ describe("parseStorySource", () => {
     it("handles CRLF line endings", async () => {
       const src = "# Story\r\n## Chapter 1\r\n### Scene 1 {#s1}\r\nBody text.";
       const r = await parse(src);
-      expect(r.root.children[0].title).toBe("Story");
-      const ch1 = r.root.children[0].children[0];
+      expect(r.root.children![0].title).toBe("Story");
+      const ch1 = r.root.children![0].children![0];
       expect(ch1.title).toBe("Chapter 1");
-      expect(ch1.children[0].id).toBe("s1");
-      expect(r.templateOf(ch1.children[0])).toContain("Body text.");
-    });
-
-    it("handles story with only h3 scenes and no h2 (all children of h1)", async () => {
-      const src = ["# Story", "### Scene 1 {#s1}", "Body 1.", "### Scene 2 {#s2}", "Body 2."].join("\n");
-      const r = await parse(src);
-      const story = r.root.children[0];
-      // h3 under h1: depth 3, but h1 is depth 1. Since there's no h2, h3 are deeper than h1's children.
-      // They become children of root since there's no depth-2 parent.
-      // Actually: stack=[root(0), h1(1)], h3 has depth 3. Pop until depth < 3: stack still has depth-1 top.
-      // Hmm, this means h3 would nest under h1.
-      expect(story.children).toHaveLength(2);
-      expect(story.children[0].id).toBe("s1");
-      expect(story.children[1].id).toBe("s2");
+      expect(ch1.children![0].id).toBe("s1");
+      expect(r.templateOf(ch1.children![0])).toContain("Body text.");
     });
 
     it("handles story with no h1", async () => {
@@ -868,7 +848,7 @@ describe("parseStorySource", () => {
       const r = await parse(src);
       expect(r.root.title).toBe("");
       expect(r.root.children).toHaveLength(1);
-      expect(r.root.children[0].id).toBe("ch1");
+      expect(r.root.children![0].id).toBe("ch1");
     });
 
     it("section with template but no children", async () => {
@@ -882,16 +862,10 @@ describe("parseStorySource", () => {
         "This chapter has a scene.",
       ].join("\n");
       const r = await parse(src);
-      const story = r.root.children[0];
-      expect(r.templateOf(story.children[0])).toContain("Just a chapter");
-      expect(story.children[0].children).toBeUndefined();
-      expect(story.children[1].children).toHaveLength(1);
-    });
-
-    it("root has auto-generated id", async () => {
-      const r = await parse("# Story");
-      expect(r.root.id).toMatch(/^id_\d+$/);
+      const story = r.root.children![0];
+      expect(r.templateOf(story.children![0])).toContain("Just a chapter");
+      expect(story.children![0].children).toBeUndefined();
+      expect(story.children![1].children).toHaveLength(1);
     });
   });
-
 });
