@@ -86,7 +86,7 @@
 
         const props = step.value;
         const interactive = props.inputs.length > 0 || props.navs.length > 0;
-        if (interactive || props.text) {
+        if (interactive || props.text.trim()) {
           messageBuffer.push(props);
         }
 

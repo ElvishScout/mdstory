@@ -126,8 +126,10 @@
   /**
    * Renders the next section and waits for the player.
    *
-   * Every section stops here, whatever it contains: sections without inputs and
-   * choices are never skipped, they stay on screen until the player turns the page.
+   * Every section that shows something or asks something stops here, including
+   * the ones without inputs and choices: they stay on screen until the player
+   * turns the page. A section that renders nothing, collects nothing and has
+   * children is skipped — its first child follows.
    */
   async function advance(token: number, decision?: StoryDecision) {
     const run = current;
@@ -137,20 +139,31 @@
 
     const { gen } = run;
     try {
-      const result = decision === undefined ? await gen.next() : await gen.next(decision);
+      let result = decision === undefined ? await gen.next() : await gen.next(decision);
+      while (!result.done) {
+        if (current !== run) {
+          return; // Superseded by a newer run.
+        }
+
+        const { text, inputs, navs } = result.value;
+        if (!text.trim() && !inputs.length && !navs.length && story.root.walk(result.value.path)?.children.length) {
+          // Nothing to show and nothing to answer, and children follow: skip.
+          result = await gen.next({ type: "continue" });
+          continue;
+        }
+
+        step = result.value;
+        awaiting = true;
+        return; // The form submission drives the next step.
+      }
+
       if (current !== run) {
         return; // Superseded by a newer run.
       }
 
-      if (result.done) {
-        // The story is over: the last section stays on screen, inert.
-        current = null;
-        awaiting = false;
-        return;
-      }
-
-      step = result.value;
-      awaiting = true;
+      // The story is over: the last section stays on screen, inert.
+      current = null;
+      awaiting = false;
     } catch (err) {
       console.error(err);
       if (current === run) {
