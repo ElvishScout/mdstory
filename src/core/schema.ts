@@ -5,29 +5,36 @@ import type { HelperFn, HelperMap } from "./adapter.js";
 import type { Scope } from "./definitions.js";
 import type { SectionModule } from "./section.js";
 
-/** Runtime validator for {@link Scope}. */
-export const ScopeSchema: z.ZodType<Scope> = z.record(z.string(), z.any());
+const AuthorObjectSchema = z.object({
+  name: z.string(),
+  email: z.email().optional(),
+});
+const AuthorSchema = z.union([z.string().transform((name) => AuthorObjectSchema.parse({ name })), AuthorObjectSchema]);
+
+/** Validator for {@link Scope}. */
+const ScopeSchema: z.ZodType<Scope> = z.record(z.string(), z.any());
 
 const AssetObjectSchema = z.object({
   url: z.string(),
   mime: z.string().optional(),
 });
-
-export const AssetSchema = z.union([
+const AssetSchema = z.union([
   z.string().transform((url) => {
     const extension = url.match(/\.[^./\\?#]*(?=[?#]|$)/)?.[0] ?? "";
     return AssetObjectSchema.parse({ url, mime: mime.getType(extension) || undefined });
   }),
   AssetObjectSchema,
 ]);
-export const AssetsSchema = z.record(z.string(), AssetSchema);
-export const MetadataSchema = z.object({
-  title: z.string().optional(),
-  author: z.string().optional(),
-  email: z.string().optional(),
-  scope: ScopeSchema.optional(),
-  assets: AssetsSchema.optional(),
-});
+const AssetsSchema = z.record(z.string(), AssetSchema);
+
+export const MetadataSchema = z
+  .object({
+    title: z.string(),
+    author: AuthorSchema,
+    scope: ScopeSchema,
+    assets: AssetsSchema,
+  })
+  .partial();
 
 /** A referenceable resource file. */
 export type Asset = z.infer<typeof AssetSchema>;
@@ -36,13 +43,13 @@ export type Assets = z.infer<typeof AssetsSchema>;
 /** Story metadata (front-matter). */
 export type Metadata = z.infer<typeof MetadataSchema>;
 
-/** Runtime validator for {@link HelperMap}. */
-export const HelperMapSchema = z.record(
+/** Validator for {@link HelperMap}. */
+const HelperMapSchema = z.record(
   z.string(),
   z.custom<HelperFn>((value) => typeof value === "function"),
 ) as z.ZodType<HelperMap>;
 
-/** Runtime validator for {@link SectionModule}. */
+/** Validator for {@link SectionModule}. */
 export const SectionModuleSchema = z
   .object({
     data: z.function(),
