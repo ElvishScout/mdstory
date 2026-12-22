@@ -173,17 +173,17 @@
     }
   }
 
-  function submit(form: HTMLFormElement, submitter?: HTMLElement | null) {
+  function submit(form: HTMLFormElement | null, submitter?: HTMLElement | null) {
     const run = current;
     if (!awaiting || !run) {
       return;
     }
     awaiting = false;
-    advance(run.token, { type: "continue", data: new FormData(form, submitter) });
+    advance(run.token, { type: "continue", data: new FormData(form ?? undefined, submitter) });
   }
 
   function handlePlayerClick() {
-    if (!clickable || !formRef) {
+    if (!clickable) {
       return;
     }
 
@@ -266,10 +266,8 @@
   <!-- The lower half of the page holds the text: the box rests on a fixed bottom
        edge in the middle-lower part of the page and grows upwards, so its bottom
        never moves with the height of the text. -->
-  <div
-    class="absolute inset-x-0 top-1/2 bottom-0 flex items-end justify-center px-4 sm:px-10 pb-[max(1.5rem,12vh)]"
-  >
-    {#if step}
+  <div class="absolute inset-x-0 top-1/2 bottom-0 flex items-end justify-center px-4 sm:px-10 pb-[max(1.5rem,12vh)]">
+    {#if step?.text}
       {#key step}
         <div
           class="scene relative w-full max-w-3xl max-h-full overflow-auto px-6 py-5 rounded-lg border border-zinc-300 bg-white/90 shadow-lg"
@@ -281,7 +279,9 @@
             </div>
           </form>
           {#if clickable}
-            <span class="continue-hint absolute right-4 bottom-3 text-indigo-600 select-none" aria-hidden="true">▼</span>
+            <span class="continue-hint absolute right-4 bottom-3 text-indigo-600 select-none" aria-hidden="true">
+              ▼
+            </span>
           {/if}
         </div>
       {/key}
