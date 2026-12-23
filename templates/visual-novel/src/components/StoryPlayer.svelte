@@ -3,7 +3,7 @@
   import "./FcInput.svelte";
   import { processHtml } from "../lib/utils";
   import { customHelpers } from "../lib/helpers";
-  import type { BackgroundTransition, VisualNovelEnv } from "../lib/env";
+  import type { BackgroundOptions, VisualNovelEnv } from "../lib/env";
 
   function collectStyles(section: Section): string {
     return section.stylesheets.join("") + section.children.map(collectStyles).join("");
@@ -77,7 +77,9 @@
    * `duration` milliseconds, so the old background stays fully visible until
    * the new one has loaded.
    */
-  function setBackground(asset: Asset | null, transition?: BackgroundTransition, duration = BACKGROUND_FADE_MS) {
+  function setBackground(asset: Asset | null, options?: BackgroundOptions) {
+    const { transition, duration = BACKGROUND_FADE_MS } = options ?? {};
+
     if (transition === undefined || transition === "none") {
       layers = asset ? [{ id: nextLayerId++, asset, fading: false, pending: false, duration }] : [];
       return;

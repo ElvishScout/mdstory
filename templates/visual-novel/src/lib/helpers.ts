@@ -50,7 +50,6 @@ export const customHelpers: HelperMap<VisualNovelEnv> = {
     if (duration !== undefined && transition !== "fade") {
       throw new Error('{{background}} duration needs transition="fade"');
     }
-    env.background(asset, transition, duration);
-    return "";
+    env.background(asset, { transition, duration });
   },
 };

@@ -87,12 +87,12 @@ npx mdstory build story.md -t visual-novel
 - `duration` 必须是正数（毫秒），且必须搭配 `transition="fade"`，否则抛错；不传时默认 600 毫秒。
 - 渐变的做法：把新背景垫在旧背景下面，再让上面的旧背景逐渐变透明；新背景加载完成之前，旧背景保持不透明，不会闪出空白。
 
-切换能力通过 `env.background(asset | null, transition?, duration?)` 提供，所以也可以在 hook 或故事自定义 helper 里直接调用：
+切换能力通过 `env.background(asset | null, options?)` 提供，所以也可以在 hook 或故事自定义 helper 里直接调用；`options` 可包含 `transition` 与 `duration`：
 
 ```js
 export default {
   onEnter(_param, env) {
-    env.background(this.bg, "fade", 1200);
+    env.background(this.bg, { transition: "fade", duration: 1200 });
   },
 };
 ```
