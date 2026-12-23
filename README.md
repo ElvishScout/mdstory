@@ -169,7 +169,7 @@ That paragraph is removed from the template. An attrs paragraph anywhere else in
 
 ### Built-in helpers
 
-The engine registers five built-in helpers in every host: `nav`, `input`, `set`, `eval` and `linebreak`.
+The engine registers six built-in helpers in every host: `nav`, `input`, `set`, `scope`, `eval` and `linebreak`.
 
 #### Navigation
 
@@ -207,6 +207,15 @@ Reference variables with `{{name}}`.
 ```
 
 Each key is written to the nearest scope layer that owns it, or to the current Section's layer when no layer owns it. The expressions that follow the tag, and the helpers that run later in the same render, read the new value.
+
+#### Local assignment
+
+`{{scope name=value}}` takes the same pairs and renders nothing, but always writes the current Section's own layer — an ancestor layer that owns the key keeps its value:
+
+```markdown
+{{scope greeting="Hello"}}
+{{greeting}}, {{name}}.
+```
 
 #### Evaluation
 
@@ -301,7 +310,7 @@ export default {
 Rendering is split into two independent pieces:
 
 - **Adapter** — how the built-in controls (`input`, `nav`, `linebreak`) and the surrounding Markdown become output. Pass `"markdown"`, `"html"` or your own `RenderAdapter` through `PlayOptions.adapter`; it defaults to `"markdown"`.
-- **Helpers** — extra Handlebars helpers, passed through `PlayOptions.helpers`. They are purely additive: the engine always registers the five built-ins (`set`, `eval`, `input`, `nav`, `linebreak`), and a custom helper that shadows one of their names is rejected.
+- **Helpers** — extra Handlebars helpers, passed through `PlayOptions.helpers`. They are purely additive: the engine always registers the six built-ins (`scope`, `set`, `eval`, `input`, `nav`, `linebreak`), and a custom helper that shadows one of their names is rejected.
 
 ```ts
 import { fromSource, type HelperFn, type RenderAdapter, type StoryDecision } from "@elvishscout/mdstory";
@@ -372,7 +381,7 @@ A helper is called as `fn.call(scope, param, env)` and runs synchronously.
 
 Contributed `navs` and `inputs` reach the host and the session in every adapter; the visible control is still whatever `text` contains. A helper that returns nothing renders nothing.
 
-`scope` is read live: a value written earlier in the same render (`{{set}}`, or a branch the helper itself renders) is already visible, and assets are readable underneath the scope. Helpers cannot change it — writes, deletes and shape changes throw; state changes belong in hooks, `{{input}}` or `{{set}}` — and cannot be asynchronous: a returned promise renders as nothing, so anything that has to wait must be prepared by the host or by a section module hook.
+`scope` is read live: a value written earlier in the same render (`{{set}}`, `{{scope}}`, or a branch the helper itself renders) is already visible, and assets are readable underneath the scope. Helpers cannot change it — writes, deletes and shape changes throw; state changes belong in hooks, `{{input}}`, `{{set}}` or `{{scope}}` — and cannot be asynchronous: a returned promise renders as nothing, so anything that has to wait must be prepared by the host or by a section module hook.
 
 Use them in templates just like built-ins:
 
@@ -408,7 +417,7 @@ You carry {{coins gold}}.
 ```
 
 - Helpers are scoped like variables: a section sees its own helpers and those of its ancestors, and its own shadow an ancestor's helper of the same name. Ancestors and siblings do not see them.
-- `set`, `eval`, `input`, `nav` and `linebreak` are reserved.
+- `scope`, `set`, `eval`, `input`, `nav` and `linebreak` are reserved.
 - The contract is the same as for host helpers: synchronous, invoked as `fn.call(scope, param, env)`.
 - A story helper takes precedence over a host helper of the same name; host helpers fill in the names a story does not declare.
 

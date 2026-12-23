@@ -187,13 +187,14 @@ function planTransition(current: string[] | null, target: string[] | null): Tran
  * Refuses a write a read-only view must not let through.
  *
  * Custom helpers read the render context through a read-only view: state
- * changes belong in section module hooks or in the built-in `{{set}}` helper.
+ * changes belong in section module hooks or in the built-in `{{set}}` and
+ * `{{scope}}` helpers.
  */
 function refuseWrite(action: string, prop?: PropertyKey): never {
   const key = prop === undefined ? "" : ` ("${String(prop)}")`;
   throw new TypeError(
     `Custom helpers cannot ${action} the render scope${key} — ` +
-      `state changes belong in section module hooks or {{set}}.`,
+      `state changes belong in section module hooks, {{set}} or {{scope}}.`,
   );
 }
 
@@ -203,6 +204,8 @@ function refuseWrite(action: string, prop?: PropertyKey): never {
  * Reads cascade from the leaf layer upwards; writes go to the nearest layer
  * that already owns the key, or to the leaf layer when none does. The root
  * layer always exists, so a view is never empty and no write is ever dropped.
+ *
+ * The access methods take `deep: false` to touch the leaf layer only.
  */
 export class LayeredScopeView {
   /** Path of the section this view belongs to (root is `[]`). */
@@ -225,39 +228,44 @@ export class LayeredScopeView {
     this.cachedReadOnly = null;
   }
 
-  /** Index of the nearest layer (from leaf upward) that owns `key`, or -1. */
-  private ownerIndex(key: string): number {
+  /**
+   * The layer that owns `key` — the nearest one from the leaf upward, or the
+   * leaf layer alone when `deep` is `false` — or `null` when no layer owns it.
+   */
+  private ownerLayer(key: string, deep: boolean = true): Scope | null {
     for (let i = this.layers.length - 1; i >= 0; i--) {
       if (hasOwn(this.layers[i], key)) {
-        return i;
+        return this.layers[i];
+      }
+      if (!deep) {
+        break;
       }
     }
-    return -1;
+    return null;
   }
 
-  /** The layer a write to `key` lands in: the nearest owner, or the leaf layer. */
-  private writeLayer(key: string): Scope {
-    const idx = this.ownerIndex(key);
-    return this.layers[idx === -1 ? this.layers.length - 1 : idx];
+  /** `deep: false` reads the leaf layer only. */
+  get(key: string, deep: boolean = true): unknown {
+    const layer = this.ownerLayer(key, deep);
+    return layer !== null ? layer[key] : undefined;
   }
 
-  get(key: string): unknown {
-    const idx = this.ownerIndex(key);
-    return idx !== -1 ? this.layers[idx][key] : undefined;
+  /** `deep: false` always writes the leaf layer. */
+  set(key: string, value: unknown, deep: boolean = true): void {
+    const layer = this.ownerLayer(key, deep) ?? this.layers[this.layers.length - 1];
+    layer[key] = value;
   }
 
-  set(key: string, value: unknown): void {
-    this.writeLayer(key)[key] = value;
+  /** `deep: false` looks at the leaf layer only. */
+  has(key: string, deep: boolean = true): boolean {
+    return this.ownerLayer(key, deep) !== null;
   }
 
-  has(key: string): boolean {
-    return this.ownerIndex(key) !== -1;
-  }
-
-  delete(key: string): void {
-    const idx = this.ownerIndex(key);
-    if (idx !== -1) {
-      delete this.layers[idx][key];
+  /** `deep: false` deletes from the leaf layer only. */
+  delete(key: string, deep: boolean = true): void {
+    const layer = this.ownerLayer(key, deep);
+    if (layer !== null) {
+      delete layer[key];
     }
   }
 
@@ -314,9 +322,9 @@ export class LayeredScopeView {
       get(target, prop, receiver) {
         // One pass over the layers: `has` + `get` would scan them twice, and a
         // template reads the context many times per render.
-        const idx = view.ownerIndex(prop as string);
-        if (idx !== -1) {
-          return view.layers[idx][prop as string];
+        const layer = view.ownerLayer(prop as string);
+        if (layer !== null) {
+          return layer[prop as string];
         }
         if (hasOwn(view.assets, prop)) {
           return view.assets[prop as string];
@@ -345,12 +353,12 @@ export class LayeredScopeView {
         return [...new Set([...Object.keys(view.assets), ...view.keys()])];
       },
       getOwnPropertyDescriptor(target, prop) {
-        const idx = view.ownerIndex(prop as string);
-        if (idx !== -1) {
+        const layer = view.ownerLayer(prop as string);
+        if (layer !== null) {
           return {
             configurable: true,
             enumerable: true,
-            value: view.layers[idx][prop as string],
+            value: layer[prop as string],
             writable,
           };
         }

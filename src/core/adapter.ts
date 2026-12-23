@@ -58,8 +58,9 @@ export interface HelperParam {
   /**
    * Live read-only view of the render context — also bound as the helper's
    * `this`. Reads resolve scope → assets when the helper runs, so a value
-   * written earlier in the same render (`{{set}}`) is visible; writes, deletes
-   * and shape changes throw. State changes belong in section module hooks.
+   * written earlier in the same render (`{{set}}`, `{{scope}}`) is visible;
+   * writes, deletes and shape changes throw. State changes belong in section
+   * module hooks, `{{set}}` or `{{scope}}`.
    */
   scope: Readonly<Record<string, unknown>>;
   /** Output format of the active adapter. */
@@ -111,7 +112,7 @@ export interface RenderAdapter {
 }
 
 /** Names reserved for the built-in helpers. */
-export const BUILTIN_HELPER_NAMES: readonly string[] = ["set", "eval", "input", "nav", "linebreak"];
+export const BUILTIN_HELPER_NAMES: readonly string[] = ["scope", "set", "eval", "input", "nav", "linebreak"];
 
 /** Throws when a custom helper map shadows one of the built-in helpers. */
 export function assertHelperNames(helpers: Record<string, unknown> | undefined): void {

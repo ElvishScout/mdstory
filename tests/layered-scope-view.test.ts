@@ -82,6 +82,8 @@ describe("LayeredScopeView context", () => {
     expect(readOnly.name).toBe("changed");
 
     expect(() => ((readOnly as Scope).name = "x")).toThrow(/cannot write to the render scope/);
+    // The refusal points at every built-in helper that does write the scope.
+    expect(() => ((readOnly as Scope).name = "x")).toThrow(/\{\{set\}\} or \{\{scope\}\}/);
     expect(() => delete (readOnly as Scope).local).toThrow(/cannot delete from the render scope/);
     expect(() => Object.defineProperty(readOnly, "extra", { value: 1 })).toThrow(
       /cannot define a property on the render scope/,
@@ -89,5 +91,57 @@ describe("LayeredScopeView context", () => {
     expect(() => Object.freeze(readOnly)).toThrow(/cannot seal or freeze the render scope/);
 
     expect(root.name).toBe("changed");
+  });
+});
+
+describe("LayeredScopeView access methods", () => {
+  it("cascades through the layers by default", () => {
+    const { view, root, leaf } = makeView();
+
+    expect(view.get("name")).toBe("root");
+    expect(view.has("name")).toBe(true);
+
+    view.set("name", "changed");
+    expect(root.name).toBe("changed");
+
+    view.delete("name");
+    expect(root).not.toHaveProperty("name");
+    expect(leaf).toEqual({ local: "leaf" });
+  });
+
+  it("reads the leaf layer only with deep: false", () => {
+    const { view } = makeView();
+
+    expect(view.get("name", false)).toBeUndefined();
+    expect(view.has("name", false)).toBe(false);
+    expect(view.get("local", false)).toBe("leaf");
+    expect(view.has("local", false)).toBe(true);
+  });
+
+  it("writes the leaf layer only with deep: false", () => {
+    const { view, root, leaf } = makeView();
+
+    view.set("name", "leaf-name", false);
+    expect(leaf.name).toBe("leaf-name");
+    expect(root.name).toBe("root");
+
+    // The leaf value shadows the outer owner for a cascading read too.
+    expect(view.get("name", false)).toBe("leaf-name");
+    expect(view.get("name")).toBe("leaf-name");
+  });
+
+  it("deletes from the leaf layer only with deep: false", () => {
+    const { view, root, leaf } = makeView();
+
+    // A key the leaf layer does not own is left where it is.
+    view.delete("name", false);
+    expect(root.name).toBe("root");
+
+    // A key the leaf layer owns goes, uncovering the outer value again.
+    view.set("name", "leaf-name", false);
+    view.delete("name", false);
+    expect(leaf).toEqual({ local: "leaf" });
+    expect(view.get("name", false)).toBeUndefined();
+    expect(view.get("name")).toBe("root");
   });
 });

@@ -109,6 +109,59 @@ describe("renderTemplate set helper", () => {
   });
 });
 
+describe("renderTemplate scope helper", () => {
+  it("writes each hash entry into the leaf layer", () => {
+    const root = { n: 1 };
+    const leaf = {};
+    const view = new LayeredScopeView(["a"], [root, leaf]);
+
+    const result = renderTemplate(compileTemplate(`{{scope n=2 fresh=3}}{{n}}|{{fresh}}`, "markdown"), view, {
+      adapter: plainAdapter,
+    });
+
+    expect(result.text).toBe("2|3");
+    expect(root).toEqual({ n: 1 });
+    expect(leaf).toEqual({ n: 2, fresh: 3 });
+  });
+
+  it("renders nothing", () => {
+    const result = render(`a{{scope n=2}}b`, {}, { adapter: plainAdapter });
+
+    expect(result.text).toBe("ab");
+  });
+
+  it("lets the expressions and the helpers that follow read the new value", () => {
+    const root = { n: 1 };
+    const leaf = {};
+    const view = new LayeredScopeView(["a"], [root, leaf]);
+    const helpers: Record<string, HelperFn> = {
+      probe: (p) => String(p.scope.n),
+    };
+
+    const result = renderTemplate(compileTemplate(`{{scope n=2}}{{n}}|{{probe}}`, "markdown"), view, {
+      adapter: plainAdapter,
+      helpers,
+    });
+
+    expect(result.text).toBe("2|2");
+    expect(root).toEqual({ n: 1 });
+  });
+
+  it("writes to the leaf layer even inside a block", () => {
+    const root = { items: [1, 2] };
+    const leaf = {};
+    const view = new LayeredScopeView(["a"], [root, leaf]);
+    const template = compileTemplate(`{{#each items}}{{scope last=this}}{{/each}}{{last}}`, "markdown");
+
+    // A block changes the context Handlebars renders against, not the view.
+    const result = renderTemplate(template, view, { adapter: plainAdapter });
+
+    expect(result.text).toBe("2");
+    expect(root).toEqual({ items: [1, 2] });
+    expect(leaf).toEqual({ last: 2 });
+  });
+});
+
 describe("renderTemplate eval helper", () => {
   it("computes a JavaScript expression out of the scope and writes it through set", () => {
     const scope: Scope = { a: 1, b: 2 };
@@ -120,7 +173,7 @@ describe("renderTemplate eval helper", () => {
   });
 
   it("evaluates template literals", () => {
-    const result = render("{{set d=(eval \"`${a} + ${b} = ${a + b}`\")}}{{d}}", { a: 1, b: 2 });
+    const result = render('{{set d=(eval "`${a} + ${b} = ${a + b}`")}}{{d}}', { a: 1, b: 2 });
 
     expect(result.text).toBe("1 + 2 = 3");
   });
@@ -352,7 +405,7 @@ describe("renderTemplate custom helpers", () => {
 
     expect(render("{{#unknown}}x{{/unknown}}", {}).text).toBe("");
     expect(render("{{#unknown}}x{{else}}y{{/unknown}}", {}).text).toBe("y");
-    expect(render("{{#unknown}}{{#nav \"t\"}}go{{/nav}}{{/unknown}}", {}).navs).toEqual([]);
+    expect(render('{{#unknown}}{{#nav "t"}}go{{/nav}}{{/unknown}}', {}).navs).toEqual([]);
     warn.mockRestore();
   });
 
@@ -394,7 +447,7 @@ describe("renderTemplate custom helpers", () => {
   });
 
   it("rejects custom helpers that shadow a built-in name", () => {
-    for (const name of ["set", "eval", "input", "nav", "linebreak"]) {
+    for (const name of ["scope", "set", "eval", "input", "nav", "linebreak"]) {
       expect(() => render(`x`, {}, { helpers: { [name]: () => "" } })).toThrow(/reserved/);
     }
   });

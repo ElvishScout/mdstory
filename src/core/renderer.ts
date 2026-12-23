@@ -28,8 +28,8 @@ export interface RenderOptions<E extends Env = Env> {
   adapter?: OutputFormat | RenderAdapter;
   /**
    * Custom Handlebars helpers available to every template.
-   * Names must not collide with the built-in `set`, `eval`, `input`, `nav` and
-   * `linebreak` helpers.
+   * Names must not collide with the built-in `scope`, `set`, `eval`, `input`,
+   * `nav` and `linebreak` helpers.
    */
   helpers?: HelperMap<E>;
   /**
@@ -199,14 +199,23 @@ function evaluate(expression: string, scope: Readonly<Scope>): unknown {
 
 /**
  * Declares the built-in helpers. Each one parses the template call: `set`
- * writes its hash entries into the view, `eval` computes a value out of the
- * context, while the controls turn the call into structured data, record it for
- * the session, and delegate the markup to the adapter's controls.
+ * writes its hash entries into the view, `scope` writes them into the leaf
+ * layer alone, `eval` computes a value out of the context, while the controls
+ * turn the call into structured data, record it for the session, and delegate
+ * the markup to the adapter's controls.
  */
 function builtinHelpers(view: LayeredScopeView, collectors: Collectors, adapter: RenderAdapter): HelperDeclareSpec {
   const { controls } = adapter;
   const { inputs, navs } = collectors;
   return {
+    scope(...rawArgs: unknown[]) {
+      const param = readCall(rawArgs, this);
+      for (const [name, value] of Object.entries(param.options)) {
+        // Leaf layer only: an ancestor layer that owns the key keeps its value,
+        // and this write shadows it for the rest of the section's stay.
+        view.set(name, value, false);
+      }
+    },
     set(...rawArgs: unknown[]) {
       const param = readCall(rawArgs, this);
       for (const [name, value] of Object.entries(param.options)) {

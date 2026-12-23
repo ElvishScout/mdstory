@@ -452,6 +452,44 @@ export default {
 });
 
 // ---------------------------------------------------------------------------
+// scope helper
+// ---------------------------------------------------------------------------
+
+describe("scope helper in a play loop", () => {
+  it("writes into the section's own layer, leaving the owning ancestor untouched", async () => {
+    const story = await makeStory(`\
+---
+scope:
+  name: root
+---
+# A {#a}
+
+{{scope name="a"}}[{{name}}]
+
+## A1 {#a1}
+
+[{{name}}]
+
+# B {#b}
+
+{{set name="b"}}[{{name}}]
+`);
+    const session = story.session();
+
+    const steps = await drive(session.play(OPTIONS), () => ({ type: "continue" as const }));
+
+    expect(steps.map((step) => step.path)).toEqual([[], ["a"], ["a", "a1"], ["b"]]);
+    // The leaf write shadows the root value for the section and its descendants.
+    expect(steps[1].text).toContain("[a]");
+    expect(steps[2].text).toContain("[a]");
+    // B does not see A's layer, so {{set}} writes the root layer that owns the key.
+    expect(steps[3].text).toContain("[b]");
+
+    expect(session.save().scopes).toEqual({ "": { name: "b" }, a: { name: "a" }, "a.a1": {}, b: {} });
+  });
+});
+
+// ---------------------------------------------------------------------------
 // Navigation choices
 // ---------------------------------------------------------------------------
 

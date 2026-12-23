@@ -119,7 +119,7 @@ export default {
 </script>
 ```
 
-Helpers are scoped like variables: a Section sees its own helpers and those of its ancestors, and its own shadow an ancestor's helper of the same name. Ancestors and siblings do not see them. `set`, `eval`, `input`, `nav` and `linebreak` are reserved, and a story helper shadows a host helper of the same name.
+Helpers are scoped like variables: a Section sees its own helpers and those of its ancestors, and its own shadow an ancestor's helper of the same name. Ancestors and siblings do not see them. `scope`, `set`, `eval`, `input`, `nav` and `linebreak` are reserved, and a story helper shadows a host helper of the same name.
 
 A helper runs synchronously, called as `fn.call(scope, param, env)`; a promise it returns renders as nothing. `this` and `param.scope` are the same read-only view of the render context: reads resolve scope, then assets, at the moment the helper runs, so a value written earlier in the same render (§7.3) is visible, while writes, deletes and shape changes throw. `param` also carries `args`, `options`, `children`, `otherwise`, `format` and `escape`. `children` and `otherwise` render the block content and the `{{else}}` branch: nothing inside a branch runs until the helper calls it, each branch renders at most once, and a branch the helper never calls contributes no inputs and no navs. A helper returns a string, an object `{ text, raw?, navs?, inputs? }`, or nothing. `text` is escaped for the output format unless `raw` is `true`; `navs` and `inputs` reach the host and the session in every adapter.
 
@@ -134,6 +134,8 @@ A hook sees the render context as `this` and as the `scope` parameter: one objec
 | read `this.key`        | nearest owning layer           | `undefined`                   |
 | `this.key = value`     | writes to the owning layer     | writes to the current layer   |
 | `delete this.key`      | deletes from the owning layer  | no effect                     |
+| `{{set name=value}}`   | writes to the owning layer     | writes to the current layer   |
+| `{{scope name=value}}` | writes to the current layer    | writes to the current layer   |
 | `{{input}}` submission | writes to the owning layer     | writes to the current layer   |
 | `data()` return value  | merged into the current layer  | merged into the current layer |
 
@@ -255,6 +257,7 @@ Templates use standard Handlebars: an undefined variable renders as empty and co
 | Helper                         | Purpose                                              |
 | ------------------------------ | ---------------------------------------------------- |
 | `{{set name=value}}`           | writes scope variables, renders nothing              |
+| `{{scope name=value}}`         | writes into the Section's own layer, renders nothing |
 | `{{eval "expr"}}`              | evaluates a JavaScript expression, renders its value |
 | `{{#nav target}}label{{/nav}}` | navigation choice                                    |
 | `{{input type name=default}}`  | reader input field                                   |
@@ -266,6 +269,8 @@ You have {{total}} gold coins.
 ```
 
 `{{set}}` takes any number of `name=value` pairs and writes each one while the Section renders, by the rule of §3.1. The expressions that follow it, and the helpers that run later in the same render, read the new value.
+
+`{{scope}}` takes the same pairs and renders nothing as well, but always writes the current Section's own layer: an ancestor layer that owns the key keeps its value.
 
 `{{eval}}` takes one string and evaluates it as a JavaScript expression against the render context: every scope variable is in reach by name, with the assets underneath. The context is read-only, so an expression cannot assign to a scope variable, and an unknown name throws a `ReferenceError`. The value is the helper's value: `{{eval "a + b"}}` renders the sum and `{{set total=(eval "a + b")}}` writes it. Handlebars resolves every argument of a tag before its helper runs, so an expression reads the context as it was when its own tag started: a value written by an earlier `{{set}}` tag is visible, one written by the same tag is not. Split such a dependency into two tags: `{{set a=1}}{{set b=(eval "a + 1")}}`.
 
