@@ -24,8 +24,9 @@ A YAML block at the top of a file sets metadata:
 ```yaml
 ---
 title: My Story
-author: A. Writer
-email: writer@example.com
+author:
+  name: A. Writer
+  email: writer@example.com
 scope:
   name: Traveler
   flags: {}
@@ -37,8 +38,7 @@ assets:
 | Field    | Purpose                                  |
 | -------- | ---------------------------------------- |
 | `title`  | Story title.                             |
-| `author` | Author name.                             |
-| `email`  | Author contact.                          |
+| `author` | Author: a name, or `{ name, email? }`.   |
 | `scope`  | Initial variables of the root Section.   |
 | `assets` | Named resources referenced by templates. |
 

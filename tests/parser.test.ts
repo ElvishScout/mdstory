@@ -86,7 +86,21 @@ describe("parseStorySource", () => {
     it("parses YAML handshake with title and author", async () => {
       const src = ["---", "title: The Adventure", 'author: "Jane Doe"', "---", "# The Adventure"].join("\n");
       const r = await parse(src);
-      expect(r.metadata).toMatchObject({ title: "The Adventure", author: "Jane Doe" });
+      expect(r.metadata).toMatchObject({ title: "The Adventure", author: { name: "Jane Doe" } });
+    });
+
+    it("parses an author given as an object", async () => {
+      const src = [
+        "---",
+        "title: The Adventure",
+        "author:",
+        "  name: Jane Doe",
+        "  email: jane@example.com",
+        "---",
+        "# The Adventure",
+      ].join("\n");
+      const r = await parse(src);
+      expect(r.metadata!.author).toEqual({ name: "Jane Doe", email: "jane@example.com" });
     });
 
     it("parses handshake with scope", async () => {
@@ -744,7 +758,7 @@ describe("parseStorySource", () => {
         loadSource: fakeLoader(includes),
       });
 
-      expect(r.metadata).toEqual({ title: "Chapter", author: "A", scope: { count: 1 } });
+      expect(r.metadata).toEqual({ title: "Chapter", author: { name: "A" }, scope: { count: 1 } });
       // The block is metadata, not content.
       expect(r.root.children![0].template).not.toContain("title: Chapter");
       expect(r.root.children![0].children![0].id).toBe("inc");
