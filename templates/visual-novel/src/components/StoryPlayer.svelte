@@ -269,7 +269,7 @@
        edge in the middle-lower part of the page and grows upwards, so its bottom
        never moves with the height of the text. -->
   <div class="absolute inset-x-0 top-1/2 bottom-0 flex items-end justify-center px-4 sm:px-10 pb-[max(1.5rem,12vh)]">
-    {#if step?.text}
+    {#if step?.text.trim()}
       {#key step}
         <div
           class="scene relative w-full max-w-3xl max-h-full overflow-auto px-6 py-5 rounded-lg border border-zinc-300 bg-white/90 shadow-lg"
