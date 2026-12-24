@@ -1,0 +1,213 @@
+import { describe, it, expect } from "vitest";
+import { parseStorySource } from "../../../src/core/parser.js";
+import { compileStory } from "../../../src/core/compiler.js";
+import { fromCompiled } from "../../../src/core/story.js";
+import { sameBackgroundAsset, StageManager, type Stage } from "../src/lib/stage.js";
+import { customHelpers } from "../src/lib/helpers.js";
+
+async function makeStory(body: string) {
+  const source = `---
+assets:
+  dawn: "https://example.com/dawn.png"
+  night: "https://example.com/night.png"
+  memory: "https://example.com/memory.png"
+---
+${body}`;
+  return fromCompiled(compileStory(await parseStorySource(source, { base: "/test/story.md" }), { format: "html" }));
+}
+
+/** Plays with the visual novel helpers and records the stage snapshot at every yielded step. */
+async function play(body: string) {
+  const story = await makeStory(body);
+  const session = story.session();
+  const stageManager = new StageManager(session);
+  const snapshots: Array<{ path: string[]; stage: Stage }> = [];
+  const gen = session.play({
+    adapter: "html",
+    helpers: customHelpers,
+    env: { stageManager },
+  });
+
+  let result = await gen.next();
+  while (!result.done) {
+    snapshots.push({ path: result.value.path, stage: stageManager.snapshot() });
+    result = await gen.next({ type: "continue" });
+  }
+
+  return { session, stageManager, snapshots };
+}
+
+describe("visual novel StageManager", () => {
+  it("starts an isolated stage from a preset and does not leak it to siblings", async () => {
+    const { snapshots } = await play(`\
+{{#preset "day"}}
+{{background dawn}}
+{{/preset}}
+
+# Scene {#scene}
+
+{{stage use="day" isolated=true}}
+
+scene text
+
+## Child {#child}
+
+{{background night}}
+
+child text
+
+# After {#after}
+
+after text`);
+
+    expect(snapshots.map((entry) => entry.path)).toEqual([[], ["scene"], ["scene", "child"], ["after"]]);
+    expect(snapshots[0].stage.background).toBeUndefined();
+    expect(snapshots[1].stage.background?.asset?.url).toContain("dawn.png");
+    expect(snapshots[2].stage.background?.asset?.url).toContain("night.png");
+    expect(snapshots[3].stage.background).toBeUndefined();
+  });
+
+  it("inherits the outer stage and restores it when a child stage layer is left", async () => {
+    const { snapshots } = await play(`\
+# Outer {#outer}
+
+{{stage}}
+{{background dawn}}
+
+outer text
+
+## Inner {#inner}
+
+{{background night}}
+
+inner text
+
+## Restored {#restored}
+
+restored text`);
+
+    expect(snapshots.map((entry) => entry.path)).toEqual([[], ["outer"], ["outer", "inner"], ["outer", "restored"]]);
+    expect(snapshots[1].stage.background?.asset?.url).toContain("dawn.png");
+    expect(snapshots[2].stage.background?.asset?.url).toContain("night.png");
+    expect(snapshots[3].stage.background?.asset?.url).toContain("dawn.png");
+  });
+
+  it("keeps transition options when clearing a background", async () => {
+    const { snapshots } = await play(`\
+# Outer {#outer}
+
+{{stage}}
+{{background dawn}}
+
+outer text
+
+## Inner {#inner}
+
+{{background null transition="fade" duration=250}}
+
+inner text
+
+## Restored {#restored}
+
+restored text`);
+
+    expect(snapshots[2].stage.background).toEqual({
+      asset: null,
+      transition: "fade",
+      duration: 250,
+    });
+    expect(snapshots[3].stage.background?.asset?.url).toContain("dawn.png");
+  });
+
+  it("writes hook changes to the section being left", async () => {
+    const { session } = await play(`\
+# Outer {#outer}
+
+{{stage}}
+{{background dawn}}
+
+<script>
+export default {
+  onLeave(_param, env) {
+    env.stageManager.background(this.memory);
+  },
+};
+</script>
+
+outer text
+
+## Inner {#inner}
+
+{{stage}}
+{{background night}}
+
+inner text
+
+# Other {#other}
+
+other text`);
+
+    const scopes = session.data.scopes as Record<string, any>;
+    expect(scopes.outer.$stage.background.asset.url).toContain("memory.png");
+    expect(scopes["outer.inner"].$stage.background.asset.url).toContain("night.png");
+  });
+
+  it("keeps final onLeave background changes in the snapshot after the story ends", async () => {
+    const { stageManager } = await play(`\
+# End
+
+{{stage}}
+{{background dawn}}
+
+<script>
+export default {
+  onLeave(_param, env) {
+    env.stageManager.background(null, { transition: "fade", duration: 300 });
+  },
+};
+</script>
+
+end text`);
+
+    expect(stageManager.snapshot().background).toEqual({
+      asset: null,
+      transition: "fade",
+      duration: 300,
+    });
+  });
+
+  it("rejects reserved preset names without polluting Object.prototype", async () => {
+    const story = await makeStory("");
+    const manager = new StageManager(story.session());
+    const prototype = Object.prototype as Record<string, any>;
+
+    try {
+      for (const name of ["__proto__", "constructor", "prototype", "toString", "valueOf", "hasOwnProperty"]) {
+        expect(
+          () => manager.preset(name, () => manager.background({ url: "https://example.com/polluted.png" })),
+          name,
+        ).toThrow(`Preset name is reserved: ${name}`);
+        expect(() => manager.stage({ use: name }), name).toThrow(`Preset name is reserved: ${name}`);
+      }
+      expect(prototype.background).toBeUndefined();
+    } finally {
+      delete prototype.background;
+    }
+  });
+
+  it("compares backgrounds only by their effective asset", () => {
+    const dawn = { url: "https://example.com/dawn.png" };
+    const night = { url: "https://example.com/night.png" };
+
+    expect(sameBackgroundAsset(undefined, undefined)).toBe(true);
+    expect(sameBackgroundAsset(undefined, { asset: null, transition: "fade" })).toBe(true);
+    expect(
+      sameBackgroundAsset(
+        { asset: dawn },
+        { asset: { url: dawn.url }, transition: "fade", duration: 1200 },
+      ),
+    ).toBe(true);
+    expect(sameBackgroundAsset({ asset: dawn }, { asset: night })).toBe(false);
+    expect(sameBackgroundAsset({ asset: null }, { asset: night })).toBe(false);
+  });
+});

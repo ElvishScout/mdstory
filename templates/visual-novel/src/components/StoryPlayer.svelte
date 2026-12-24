@@ -3,7 +3,8 @@
   import "./FcInput.svelte";
   import { processHtml } from "../lib/utils";
   import { customHelpers } from "../lib/helpers";
-  import type { BackgroundOptions, VisualNovelEnv } from "../lib/env";
+  import type { VisualNovelEnv } from "../lib/env";
+  import { sameBackgroundAsset, StageManager, type Background, type BackgroundOptions, type Stage } from "../lib/stage";
 
   function collectStyles(section: Section): string {
     return section.stylesheets.join("") + section.children.map(collectStyles).join("");
@@ -42,7 +43,11 @@
   let formRef: HTMLFormElement | null = $state(null);
 
   /** The play generator of the current run, tagged with the epoch that started it. */
-  let current: { gen: AsyncGenerator<StoryStep, void, StoryDecision>; token: number } | null = null;
+  let current: {
+    gen: AsyncGenerator<StoryStep, void, StoryDecision>;
+    token: number;
+    stage: StageManager;
+  } | null = null;
   /** Bumped on every start/stop so results from a superseded run are dropped. */
   let epoch = 0;
 
@@ -94,6 +99,20 @@
     layers = [{ id: nextLayerId++, asset, fading: false, pending: true, duration }, ...layers];
   }
 
+  /** The background from the last applied stage snapshot. */
+  let appliedBackground: Background | undefined;
+
+  /** Applies the background of a stage snapshot, leaving layers alone while the asset has not changed. */
+  function applyStage(stage: Stage) {
+    const next = stage.background;
+    const unchanged = sameBackgroundAsset(appliedBackground, next);
+    appliedBackground = next;
+    if (unchanged) {
+      return;
+    }
+    setBackground(next?.asset ?? null, next);
+  }
+
   /** The bottom layer has loaded (or failed to): every layer above it fades out. */
   function settleLayer(id: number) {
     const below = layers[0];
@@ -119,9 +138,13 @@
 
     step = null;
     layers = [];
-    const env: VisualNovelEnv = { background: setBackground };
-    const gen = story.session().play({ adapter: "html", helpers: customHelpers, env });
-    current = { gen, token };
+    appliedBackground = undefined;
+
+    const session = story.session();
+    const stage = new StageManager(session);
+    const env: VisualNovelEnv = { stageManager: stage };
+    const gen = session.play({ adapter: "html", helpers: customHelpers, env });
+    current = { gen, token, stage };
     await advance(token);
   }
 
@@ -155,6 +178,7 @@
         }
 
         step = result.value;
+        applyStage(run.stage.snapshot());
         awaiting = true;
         return; // The form submission drives the next step.
       }
@@ -162,6 +186,9 @@
       if (current !== run) {
         return; // Superseded by a newer run.
       }
+
+      // Apply changes made by the final onLeave hooks before the story goes inert.
+      applyStage(run.stage.snapshot());
 
       // The story is over: the last section stays on screen, inert.
       current = null;

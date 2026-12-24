@@ -1,6 +1,7 @@
 import type { Asset, HelperMap } from "../../../../src";
 import { createElementHtml, type HtmlAttrs } from "../../../../src/utils";
-import type { BackgroundTransition, VisualNovelEnv } from "./env";
+import type { VisualNovelEnv } from "./env";
+import type { BackgroundTransition } from "./stage";
 
 function isAsset(value: unknown): value is Asset {
   return typeof value === "object" && value !== null && typeof (value as Asset).url === "string";
@@ -28,6 +29,28 @@ export const customHelpers: HelperMap<VisualNovelEnv> = {
     }
     return { text: html, raw: true };
   },
+  preset({ args, children }, env) {
+    const name = args[0];
+    if (typeof name !== "string") {
+      throw new Error("{{preset}} expects a preset name");
+    }
+    env.stageManager.preset(name, () => {
+      children?.();
+    });
+    return undefined;
+  },
+  stage({ options }, env) {
+    const use = options.use;
+    if (use !== undefined && typeof use !== "string") {
+      throw new Error("{{stage}} use must be a string");
+    }
+    const isolated = options.isolated;
+    if (isolated !== undefined && typeof isolated !== "boolean") {
+      throw new Error("{{stage}} isolated must be a boolean");
+    }
+    env.stageManager.stage({ use, isolated });
+    return undefined;
+  },
   /**
    * Switches the page background to an asset; `null` clears it. Renders nothing.
    * `transition="fade"` crossfades from the background on screen; `"none"`, like
@@ -50,6 +73,7 @@ export const customHelpers: HelperMap<VisualNovelEnv> = {
     if (duration !== undefined && transition !== "fade") {
       throw new Error('{{background}} duration needs transition="fade"');
     }
-    env.background(asset, { transition, duration });
+    env.stageManager.background(asset, { transition, duration });
+    return undefined;
   },
 };

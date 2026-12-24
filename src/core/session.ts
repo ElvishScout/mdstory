@@ -618,8 +618,16 @@ export class StorySession {
 
         // ── Leave: step back one section at a time, deepest first ──
         // Handles both cross-branch jumps and story ending (targetPath === null).
+        // Each onLeave hook sees the section it belongs to as the current path;
+        // the settled position is restored once the hooks finish.
         for (const path of plan.leaves) {
-          await this.leaveSection(path, targetPath);
+          const settledPath = this.data.currentPath;
+          this.data.currentPath = pathToKey(path);
+          try {
+            await this.leaveSection(path, targetPath);
+          } finally {
+            this.data.currentPath = settledPath;
+          }
           currentPath = parentOf(path);
         }
 
