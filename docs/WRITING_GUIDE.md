@@ -246,9 +246,8 @@ The door is locked tight.
 {{/if}}
 
 {{#each inventory}}
-
 - {{this}}
-  {{/each}}
+{{/each}}
 ```
 
 Templates use standard Handlebars: an undefined variable renders as empty and counts as falsy. An unknown variable or an unregistered helper renders as nothing and logs a warning to the console.
