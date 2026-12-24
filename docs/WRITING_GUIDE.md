@@ -119,7 +119,7 @@ export default {
 </script>
 ```
 
-Helpers are scoped like variables: a Section sees its own helpers and those of its ancestors, and its own shadow an ancestor's helper of the same name. Ancestors and siblings do not see them. `scope`, `set`, `eval`, `input`, `nav` and `linebreak` are reserved, and a story helper shadows a host helper of the same name.
+Helpers are scoped like variables: a Section sees its own helpers and those of its ancestors, and its own shadow an ancestor's helper of the same name. Ancestors and siblings do not see them. `set`, `eval`, `input`, `nav` and `linebreak` are reserved, and a story helper shadows a host helper of the same name.
 
 A helper runs synchronously, called as `fn.call(scope, param, env)`; a promise it returns renders as nothing. `this` and `param.scope` are the same read-only view of the render context: reads resolve scope, then assets, at the moment the helper runs, so a value written earlier in the same render (§7.3) is visible, while writes, deletes and shape changes throw. `param` also carries `args`, `options`, `children`, `otherwise`, `format` and `escape`. `children` and `otherwise` render the block content and the `{{else}}` branch: nothing inside a branch runs until the helper calls it, each branch renders at most once, and a branch the helper never calls contributes no inputs and no navs. A helper returns a string, an object `{ text, raw?, navs?, inputs? }`, or nothing. `text` is escaped for the output format unless `raw` is `true`; `navs` and `inputs` reach the host and the session in every adapter.
 
@@ -129,15 +129,16 @@ A helper runs synchronously, called as `fn.call(scope, param, env)`; a promise i
 
 A hook sees the render context as `this` and as the `scope` parameter: one object, the one the Section's template renders against. Reads walk up the scope layers and then fall back to the story's assets (§9.1).
 
-| Operation              | Key owned by an ancestor layer | Key not owned by any layer    |
-| ---------------------- | ------------------------------ | ----------------------------- |
-| read `this.key`        | nearest owning layer           | `undefined`                   |
-| `this.key = value`     | writes to the owning layer     | writes to the current layer   |
-| `delete this.key`      | deletes from the owning layer  | no effect                     |
-| `{{set name=value}}`   | writes to the owning layer     | writes to the current layer   |
-| `{{scope name=value}}` | writes to the current layer    | writes to the current layer   |
-| `{{input}}` submission | writes to the owning layer     | writes to the current layer   |
-| `data()` return value  | merged into the current layer  | merged into the current layer |
+| Operation                            | Key owned by an ancestor layer | Key not owned by any layer    |
+| ------------------------------------ | ------------------------------ | ----------------------------- |
+| read `this.key`                      | nearest owning layer           | `undefined`                   |
+| `this.key = value`                   | writes to the owning layer     | writes to the current layer   |
+| `delete this.key`                    | deletes from the owning layer  | no effect                     |
+| `{{set name=value}}`                 | writes to the owning layer     | writes to the current layer   |
+| `{{set :name=value}}`                | writes to the current layer    | writes to the current layer   |
+| `{{input name=default}}` submission  | writes to the owning layer     | writes to the current layer   |
+| `{{input :name=default}}` submission | writes to the current layer    | writes to the current layer   |
+| `data()` return value                | merged into the current layer  | merged into the current layer |
 
 A key returned by `data()` shadows an ancestor key for the rest of the Section's stay, and a later `this.key = value` in that Section updates the local layer.
 
@@ -219,7 +220,7 @@ Leaving walks from the current Section up to the deepest Section shared with the
 {{input "boolean" brave=false}}
 ```
 
-The positional argument is the type: `string` (the default), `number` or `boolean`. One `name=default` pair names the variable and its initial value; when a call writes several pairs, the last one is used and the others are ignored.
+The positional argument is the type: `string` (the default), `number` or `boolean`. One `name=default` pair names the variable and its initial value; when a call writes several pairs, the last one is used and the others are ignored. Prefix the name with `:` — `{{input "string" :name="Traveler"}}` — to always write the current Section's own layer instead.
 
 Inputs are submitted when the reader leaves the Section and are written by the rule of §3.1. `onLeave` runs after that, so it reads the submitted values. A submitted string keeps its text, a number is parsed with `Number()` and becomes `null` when empty, and a boolean is `true` only when checked.
 
@@ -257,7 +258,7 @@ Templates use standard Handlebars: an undefined variable renders as empty and co
 | Helper                         | Purpose                                              |
 | ------------------------------ | ---------------------------------------------------- |
 | `{{set name=value}}`           | writes scope variables, renders nothing              |
-| `{{scope name=value}}`         | writes into the Section's own layer, renders nothing |
+| `{{set :name=value}}`          | writes into the Section's own layer, renders nothing |
 | `{{eval "expr"}}`              | evaluates a JavaScript expression, renders its value |
 | `{{#nav target}}label{{/nav}}` | navigation choice                                    |
 | `{{input type name=default}}`  | reader input field                                   |
@@ -268,9 +269,7 @@ Templates use standard Handlebars: an undefined variable renders as empty and co
 You have {{total}} gold coins.
 ```
 
-`{{set}}` takes any number of `name=value` pairs and writes each one while the Section renders, by the rule of §3.1. The expressions that follow it, and the helpers that run later in the same render, read the new value.
-
-`{{scope}}` takes the same pairs and renders nothing as well, but always writes the current Section's own layer: an ancestor layer that owns the key keeps its value.
+`{{set}}` takes any number of `name=value` pairs and writes each one while the Section renders, by the rule of §3.1. Prefix a key with `:` to always write the current Section's own layer: an ancestor layer that owns the key keeps its value. The expressions that follow it, and the helpers that run later in the same render, read the new value.
 
 `{{eval}}` takes one string and evaluates it as a JavaScript expression against the render context: every scope variable is in reach by name, with the assets underneath. The context is read-only, so an expression cannot assign to a scope variable, and an unknown name throws a `ReferenceError`. The value is the helper's value: `{{eval "a + b"}}` renders the sum and `{{set total=(eval "a + b")}}` writes it. Handlebars resolves every argument of a tag before its helper runs, so an expression reads the context as it was when its own tag started: a value written by an earlier `{{set}}` tag is visible, one written by the same tag is not. Split such a dependency into two tags: `{{set a=1}}{{set b=(eval "a + 1")}}`.
 

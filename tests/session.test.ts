@@ -452,11 +452,11 @@ export default {
 });
 
 // ---------------------------------------------------------------------------
-// scope helper
+// local scope writes
 // ---------------------------------------------------------------------------
 
-describe("scope helper in a play loop", () => {
-  it("writes into the section's own layer, leaving the owning ancestor untouched", async () => {
+describe("local scope writes in a play loop", () => {
+  it("writes a colon-prefixed set into the section's own layer, leaving the owning ancestor untouched", async () => {
     const story = await makeStory(`\
 ---
 scope:
@@ -464,7 +464,7 @@ scope:
 ---
 # A {#a}
 
-{{scope name="a"}}[{{name}}]
+{{set :name="a"}}[{{name}}]
 
 ## A1 {#a1}
 
@@ -486,6 +486,34 @@ scope:
     expect(steps[3].text).toContain("[b]");
 
     expect(session.save().scopes).toEqual({ "": { name: "b" }, a: { name: "a" }, "a.a1": {}, b: {} });
+  });
+
+  it("writes a colon-prefixed input into the section's own layer when submitted", async () => {
+    const story = await makeStory(`\
+---
+scope:
+  name: root
+---
+# A {#a}
+
+{{input "string" :name="hero"}}
+
+# B {#b}
+
+[{{name}}]
+`);
+    const session = story.session();
+
+    const steps = await drive(session.play(OPTIONS), (step) =>
+      step.inputs.length ? { type: "continue", data: { inputs: { name: "ada" } } } : { type: "continue" },
+    );
+
+    // The section's layer takes the submitted value; the root layer keeps its own.
+    expect(steps[1].inputs).toEqual([{ name: "name", type: "string", value: "hero", local: true }]);
+    expect(session.save().scopes[""]).toEqual({ name: "root" });
+    expect(session.save().scopes.a).toEqual({ name: "ada" });
+    // B does not see A's layer, so it still reads the root value.
+    expect(steps.find((step) => step.path.join(".") === "b")?.text).toContain("[root]");
   });
 });
 

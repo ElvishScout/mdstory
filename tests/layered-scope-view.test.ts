@@ -83,7 +83,7 @@ describe("LayeredScopeView context", () => {
 
     expect(() => ((readOnly as Scope).name = "x")).toThrow(/cannot write to the render scope/);
     // The refusal points at every built-in helper that does write the scope.
-    expect(() => ((readOnly as Scope).name = "x")).toThrow(/\{\{set\}\} or \{\{scope\}\}/);
+    expect(() => ((readOnly as Scope).name = "x")).toThrow(/\{\{set\}\}/);
     expect(() => delete (readOnly as Scope).local).toThrow(/cannot delete from the render scope/);
     expect(() => Object.defineProperty(readOnly, "extra", { value: 1 })).toThrow(
       /cannot define a property on the render scope/,

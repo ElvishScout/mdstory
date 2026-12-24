@@ -169,7 +169,7 @@ scope:
 
 ### 内置 helper
 
-引擎在所有宿主下都注册六个内置 helper：`nav`、`input`、`set`、`scope`、`eval`、`linebreak`。
+引擎在所有宿主下都注册五个内置 helper：`nav`、`input`、`set`、`eval`、`linebreak`。
 
 #### 导航
 
@@ -195,6 +195,8 @@ scope:
 {{input "boolean" brave=true}}
 ```
 
+变量名前加冒号——`{{input "string" :name="小明"}}`——则始终写入当前 Section 自己的层，拥有该 key 的祖先层保持原值。
+
 模板中用 `{{name}}` 引用变量。
 
 #### 赋值
@@ -210,10 +212,10 @@ scope:
 
 #### 本层赋值
 
-`{{scope name=value}}` 接受同样的键值对，同样不渲染任何内容，但始终写入当前 Section 自己的层——拥有该 key 的祖先层保持原值：
+在 `{{set}}` 的 key 前加冒号，即可始终写入当前 Section 自己的层——拥有该 key 的祖先层保持原值：
 
 ```markdown
-{{scope greeting="Hello"}}
+{{set :greeting="Hello"}}
 {{greeting}}，{{name}}。
 ```
 
@@ -310,7 +312,7 @@ export default {
 渲染拆成两个互不依赖的部分：
 
 - **Adapter**：决定内置控件（`input`、`nav`、`linebreak`）以及周围 Markdown 如何变成输出。通过 `PlayOptions.adapter` 传入 `"markdown"`、`"html"` 或自定义 `RenderAdapter`，默认为 `"markdown"`。
-- **Helper**：额外的 Handlebars helper，通过 `PlayOptions.helpers` 传入。它们只做加法：内置六个 helper（`scope`、`set`、`eval`、`input`、`nav`、`linebreak`）始终由引擎注册，自定义 helper 若与内置同名会被拒绝。
+- **Helper**：额外的 Handlebars helper，通过 `PlayOptions.helpers` 传入。它们只做加法：内置五个 helper（`set`、`eval`、`input`、`nav`、`linebreak`）始终由引擎注册，自定义 helper 若与内置同名会被拒绝。
 
 ```ts
 import { fromSource, type HelperFn, type RenderAdapter, type StoryDecision } from "@elvishscout/mdstory";
@@ -381,7 +383,7 @@ helper 以 `fn.call(scope, param, env)` 的方式调用，同步执行。
 
 贡献的 `navs` 与 `inputs` 在所有 adapter 下都会到达宿主与 session；可见的控件仍由 `text` 决定。helper 不返回任何值时，渲染为空。
 
-`scope` 是实时读取的：同一次渲染中更早写入的值（`{{set}}`、`{{scope}}`，或 helper 自己渲染的分支）已经可见，assets 垫在 scope 之下同样可读。helper 不能修改它——写入、删除与改变对象形状都会抛错，状态修改属于 hook、`{{input}}`、`{{set}}` 或 `{{scope}}`——也不能异步：返回 Promise 会渲染为空，需要等待的事情得由宿主或 section module 的 hook 预先完成。
+`scope` 是实时读取的：同一次渲染中更早写入的值（`{{set}}`，或 helper 自己渲染的分支）已经可见，assets 垫在 scope 之下同样可读。helper 不能修改它——写入、删除与改变对象形状都会抛错，状态修改属于 hook、`{{input}}` 或 `{{set}}`——也不能异步：返回 Promise 会渲染为空，需要等待的事情得由宿主或 section module 的 hook 预先完成。
 
 在模板中使用自定义 helper 与内置 helper 一样：
 
@@ -417,7 +419,7 @@ You carry {{coins gold}}.
 ```
 
 - helper 的作用域与变量一致：Section 能看到自己与祖先声明的 helper，同名时自己的遮蔽祖先的；祖先与兄弟 Section 看不到。
-- `scope`、`set`、`eval`、`input`、`nav`、`linebreak` 为保留名。
+- `set`、`eval`、`input`、`nav`、`linebreak` 为保留名。
 - 契约与宿主 helper 相同：同步，以 `fn.call(scope, param, env)` 调用。
 - 故事内的 helper 优先于宿主的同名 helper；宿主 helper 只补齐故事没有声明的名字。
 

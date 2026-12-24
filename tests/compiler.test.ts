@@ -222,5 +222,11 @@ describe("compiler", () => {
     it("compiles a partial block", () => {
       expect(() => compileTemplate("{{#> p}}\n- a\n{{/p}}", "html")).not.toThrow();
     });
+
+    it("compiles colon-prefixed set and input hash keys through markdown", () => {
+      const html = renderHtml('{{set :name="local"}}{{name}} {{input "string" :age=18}}');
+      expect(html).toContain("local");
+      expect(html).toContain('name="age"');
+    });
   });
 });

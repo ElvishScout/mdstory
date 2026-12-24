@@ -151,7 +151,11 @@ function fencedLines(template: string): boolean[] {
   let fence: string | null = null;
   for (const raw of template.split("\n")) {
     const marker = /^\s{0,3}(`{3,}|~{3,})/.exec(raw)?.[1];
-    const closes = fence !== null && marker !== undefined && marker[0] === fence && /^\s*$/.test(raw.slice(raw.indexOf(marker) + marker.length));
+    const closes =
+      fence !== null &&
+      marker !== undefined &&
+      marker[0] === fence &&
+      /^\s*$/.test(raw.slice(raw.indexOf(marker) + marker.length));
     if (closes) {
       fence = null;
     } else if (fence === null && marker) {
@@ -256,7 +260,11 @@ function collectExpressions(template: string): Expression[] {
         sound = false;
       }
       if (!chain) {
-        tags.push([previous, firstStart, index === 0 && !chained ? { kind: "open", name } : { kind: "else", name: "" }]);
+        tags.push([
+          previous,
+          firstStart,
+          index === 0 && !chained ? { kind: "open", name } : { kind: "else", name: "" },
+        ]);
       }
       chains.push(chain ? first : undefined);
       previous = at(items[items.length - 1].loc!.end);

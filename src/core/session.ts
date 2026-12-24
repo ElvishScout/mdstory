@@ -187,14 +187,13 @@ function planTransition(current: string[] | null, target: string[] | null): Tran
  * Refuses a write a read-only view must not let through.
  *
  * Custom helpers read the render context through a read-only view: state
- * changes belong in section module hooks or in the built-in `{{set}}` and
- * `{{scope}}` helpers.
+ * changes belong in section module hooks or in the built-in `{{set}}` helper.
  */
 function refuseWrite(action: string, prop?: PropertyKey): never {
   const key = prop === undefined ? "" : ` ("${String(prop)}")`;
   throw new TypeError(
     `Custom helpers cannot ${action} the render scope${key} — ` +
-      `state changes belong in section module hooks, {{set}} or {{scope}}.`,
+      `state changes belong in section module hooks or {{set}}.`,
   );
 }
 
@@ -477,10 +476,14 @@ export class StorySession {
       data = decision.data;
     }
 
-    // Apply inputs to the nearest owning scope layer
+    // Apply inputs to the nearest owning scope layer, or to the current
+    // Section's layer alone for fields declared with a `:name` key.
     if (data.inputs) {
-      for (const [name, value] of Object.entries(data.inputs)) {
-        view.set(name, value);
+      const localInputs = new Set(renderResult.inputs.filter((field) => field.local).map((field) => field.name));
+      for (const [rawName, value] of Object.entries(data.inputs)) {
+        const prefixed = rawName.startsWith(":");
+        const name = prefixed ? rawName.slice(1) : rawName;
+        view.set(name, value, !(prefixed || localInputs.has(name)));
       }
     }
 

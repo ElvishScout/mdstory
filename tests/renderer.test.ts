@@ -48,6 +48,13 @@ describe("renderTemplate built-in controls", () => {
     expect(result.text).toBe("[in name:string:x]\n");
   });
 
+  it("marks an input declared with a colon prefix as local to the current layer", () => {
+    const result = render(`{{input "number" :age=18}}`, {}, { adapter: plainAdapter });
+
+    expect(result.inputs).toEqual([{ name: "age", type: "number", value: 18, local: true }]);
+    expect(result.text).toBe("[in age:number:18]");
+  });
+
   it("ends the story only for an explicit null target", () => {
     const result = render(`{{#nav}}go{{/nav}}{{#nav null}}end{{/nav}}`, {}, { adapter: plainAdapter });
 
@@ -107,15 +114,13 @@ describe("renderTemplate set helper", () => {
 
     expect(result.text).toBe("ab");
   });
-});
 
-describe("renderTemplate scope helper", () => {
   it("writes each hash entry into the leaf layer", () => {
     const root = { n: 1 };
     const leaf = {};
     const view = new LayeredScopeView(["a"], [root, leaf]);
 
-    const result = renderTemplate(compileTemplate(`{{scope n=2 fresh=3}}{{n}}|{{fresh}}`, "markdown"), view, {
+    const result = renderTemplate(compileTemplate(`{{set :n=2 fresh=3}}{{n}}|{{fresh}}`, "markdown"), view, {
       adapter: plainAdapter,
     });
 
@@ -124,13 +129,13 @@ describe("renderTemplate scope helper", () => {
     expect(leaf).toEqual({ n: 2, fresh: 3 });
   });
 
-  it("renders nothing", () => {
-    const result = render(`a{{scope n=2}}b`, {}, { adapter: plainAdapter });
+  it("renders nothing for a colon-prefixed key", () => {
+    const result = render(`a{{set :n=2}}b`, {}, { adapter: plainAdapter });
 
     expect(result.text).toBe("ab");
   });
 
-  it("lets the expressions and the helpers that follow read the new value", () => {
+  it("lets the expressions and the helpers that follow read a colon-prefixed value", () => {
     const root = { n: 1 };
     const leaf = {};
     const view = new LayeredScopeView(["a"], [root, leaf]);
@@ -138,7 +143,7 @@ describe("renderTemplate scope helper", () => {
       probe: (p) => String(p.scope.n),
     };
 
-    const result = renderTemplate(compileTemplate(`{{scope n=2}}{{n}}|{{probe}}`, "markdown"), view, {
+    const result = renderTemplate(compileTemplate(`{{set :n=2}}{{n}}|{{probe}}`, "markdown"), view, {
       adapter: plainAdapter,
       helpers,
     });
@@ -147,11 +152,11 @@ describe("renderTemplate scope helper", () => {
     expect(root).toEqual({ n: 1 });
   });
 
-  it("writes to the leaf layer even inside a block", () => {
+  it("writes a colon-prefixed key to the leaf layer even inside a block", () => {
     const root = { items: [1, 2] };
     const leaf = {};
     const view = new LayeredScopeView(["a"], [root, leaf]);
-    const template = compileTemplate(`{{#each items}}{{scope last=this}}{{/each}}{{last}}`, "markdown");
+    const template = compileTemplate(`{{#each items}}{{set :last=this}}{{/each}}{{last}}`, "markdown");
 
     // A block changes the context Handlebars renders against, not the view.
     const result = renderTemplate(template, view, { adapter: plainAdapter });
@@ -447,7 +452,7 @@ describe("renderTemplate custom helpers", () => {
   });
 
   it("rejects custom helpers that shadow a built-in name", () => {
-    for (const name of ["scope", "set", "eval", "input", "nav", "linebreak"]) {
+    for (const name of ["set", "eval", "input", "nav", "linebreak"]) {
       expect(() => render(`x`, {}, { helpers: { [name]: () => "" } })).toThrow(/reserved/);
     }
   });

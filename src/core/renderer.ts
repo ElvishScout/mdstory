@@ -28,8 +28,8 @@ export interface RenderOptions<E extends Env = Env> {
   adapter?: OutputFormat | RenderAdapter;
   /**
    * Custom Handlebars helpers available to every template.
-   * Names must not collide with the built-in `scope`, `set`, `eval`, `input`,
-   * `nav` and `linebreak` helpers.
+   * Names must not collide with the built-in `set`, `eval`, `input`, `nav` and
+   * `linebreak` helpers.
    */
   helpers?: HelperMap<E>;
   /**
@@ -197,32 +197,31 @@ function evaluate(expression: string, scope: Readonly<Scope>): unknown {
   return compiled(scope);
 }
 
+/** Splits the `:name` local-scope prefix off a hash key. */
+function parseScopeKey(key: string): { name: string; local: boolean } {
+  return key.startsWith(":") ? { name: key.slice(1), local: true } : { name: key, local: false };
+}
+
 /**
  * Declares the built-in helpers. Each one parses the template call: `set`
- * writes its hash entries into the view, `scope` writes them into the leaf
- * layer alone, `eval` computes a value out of the context, while the controls
- * turn the call into structured data, record it for the session, and delegate
- * the markup to the adapter's controls.
+ * writes its hash entries into the view (the `:name` form into the leaf layer
+ * alone), `eval` computes a value out of the context, while the controls turn
+ * the call into structured data, record it for the session, and delegate the
+ * markup to the adapter's controls.
  */
 function builtinHelpers(view: LayeredScopeView, collectors: Collectors, adapter: RenderAdapter): HelperDeclareSpec {
   const { controls } = adapter;
   const { inputs, navs } = collectors;
   return {
-    scope(...rawArgs: unknown[]) {
-      const param = readCall(rawArgs, this);
-      for (const [name, value] of Object.entries(param.options)) {
-        // Leaf layer only: an ancestor layer that owns the key keeps its value,
-        // and this write shadows it for the rest of the section's stay.
-        view.set(name, value, false);
-      }
-    },
     set(...rawArgs: unknown[]) {
       const param = readCall(rawArgs, this);
-      for (const [name, value] of Object.entries(param.options)) {
+      for (const [key, value] of Object.entries(param.options)) {
+        const { name, local } = parseScopeKey(key);
         // One write: the root context reads through the view, so the
-        // expressions that follow already see the value, and the layer that
-        // owns the key keeps it for the rest of the session.
-        view.set(name, value);
+        // expressions that follow already see the value. A plain key updates
+        // the layer that owns it; a `:key` writes the leaf layer alone, so an
+        // ancestor owner keeps its value for the rest of the session.
+        view.set(name, value, !local);
       }
     },
     eval(...rawArgs: unknown[]) {
@@ -242,8 +241,12 @@ function builtinHelpers(view: LayeredScopeView, collectors: Collectors, adapter:
       if (!entry) {
         return;
       }
-      const [name, value] = entry;
+      const [rawName, value] = entry;
+      const { name, local } = parseScopeKey(rawName);
       const field: InputField = { name, type: (param.args[0] as InputType | undefined) ?? "string", value };
+      if (local) {
+        field.local = true;
+      }
       inputs.push(field);
       return new Handlebars.SafeString(controls.input(field));
     },
