@@ -422,6 +422,40 @@ describe("wrap / unwrap — complex nesting", () => {
 });
 
 // ---------------------------------------------------------------------------
+// Reserved keys and special-type names
+// ---------------------------------------------------------------------------
+
+describe("wrap / unwrap — dangerous keys and handler names", () => {
+  it("skips prototype-polluting keys while wrapping and unwrapping", () => {
+    const data = JSON.parse(
+      '{"__proto__":{"polluted":true},"constructor":"ctor","prototype":"proto","safe":1,"nested":{"__proto__":{"nestedPolluted":true},"ok":2}}',
+    );
+
+    const wrapped = wrap(data);
+    expect(Object.keys(wrapped)).toEqual(["safe", "nested"]);
+    expect(Object.keys(wrapped.nested)).toEqual(["ok"]);
+    expect(Object.getPrototypeOf(wrapped)).toBe(Object.prototype);
+    expect((wrapped as any).polluted).toBeUndefined();
+
+    const result = roundTrip(data);
+    expect(Object.keys(result)).toEqual(["safe", "nested"]);
+    expect(result.safe).toBe(1);
+    expect(result.nested).toEqual({ ok: 2 });
+    expect(Object.getPrototypeOf(result)).toBe(Object.prototype);
+    expect(({} as Record<string, unknown>).polluted).toBeUndefined();
+    expect(({} as Record<string, unknown>).nestedPolluted).toBeUndefined();
+  });
+
+  it("only recognizes own handler names for $type wrappers", () => {
+    for (const type of ["constructor", "__proto__", "toString", "hasOwnProperty"]) {
+      const input = { $type: type, value: { ok: true } };
+      expect(() => unwrap(input)).not.toThrow();
+      expect(unwrap(input)).toEqual({ $type: type, value: { ok: true } });
+    }
+  });
+});
+
+// ---------------------------------------------------------------------------
 // Edge cases
 // ---------------------------------------------------------------------------
 

@@ -171,12 +171,12 @@ ${SHOUT}
   });
 
   it("rejects reserved helper names", async () => {
-    for (const name of ["set", "eval", "input", "nav", "linebreak"]) {
+    for (const name of ["set", "eval", "input", "nav", "linebreak", "__proto__", "constructor", "prototype"]) {
       await expect(
         makeStory(`# A {#a}
 
 <script>
-export default { helpers: { ${name}: () => "" } };
+export default { helpers: { ["${name}"]: () => "" } };
 </script>
 `),
       ).rejects.toThrow(/reserved/);

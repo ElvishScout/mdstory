@@ -79,6 +79,12 @@ describe("parseStorySource", () => {
       expect(r.root.children![0].title).toBe("");
       expect(r.root.children![0].id).toBe("fallback-id");
     });
+
+    it("rejects reserved section ids", async () => {
+      for (const id of ["__proto__", "constructor", "prototype"]) {
+        await expect(parse(`# ${id}\n\nBody.`)).rejects.toThrow(/reserved/);
+      }
+    });
   });
 
   // -- handshake / metadata --------------------------------------------------

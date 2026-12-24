@@ -6,7 +6,7 @@ import pluginFrontMatter from "markdown-it-front-matter";
 import { MetadataSchema, SectionModuleSchema } from "./schema.js";
 import type { Asset, Assets, Metadata } from "./schema.js";
 import { assertHelperNames } from "./adapter.js";
-import { loadSource, mergeScripts, normalizePath, StableIdGenerator } from "../utils/index.js";
+import { isDangerousKey, loadSource, mergeScripts, normalizePath, StableIdGenerator } from "../utils/index.js";
 
 interface Heading {
   depth: number;
@@ -328,6 +328,9 @@ export async function parseStorySource(source: string, options?: Partial<ParseSt
     if (id) {
       if (id.includes(".")) {
         throw new Error(`Section id must not contain "." to avoid ambiguity: ${id}`);
+      }
+      if (isDangerousKey(id)) {
+        throw new Error(`Section id is reserved: ${id}`);
       }
       idGenerator.reserve(id);
     }

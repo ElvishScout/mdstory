@@ -451,8 +451,8 @@ describe("renderTemplate custom helpers", () => {
     expect(scope).toEqual({ name: "N" });
   });
 
-  it("rejects custom helpers that shadow a built-in name", () => {
-    for (const name of ["set", "eval", "input", "nav", "linebreak"]) {
+  it("rejects custom helpers that shadow a built-in or dangerous name", () => {
+    for (const name of ["set", "eval", "input", "nav", "linebreak", "__proto__", "constructor", "prototype"]) {
       expect(() => render(`x`, {}, { helpers: { [name]: () => "" } })).toThrow(/reserved/);
     }
   });

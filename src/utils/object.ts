@@ -18,7 +18,8 @@ function coerceValue(value: string): string | number | boolean {
 
 const DANGEROUS_KEYS = new Set(["__proto__", "constructor", "prototype"]);
 
-function isDangerousKey(key: string): boolean {
+/** Whether `key` can reach or replace a prototype instead of naming an own property. */
+export function isDangerousKey(key: string): boolean {
   return DANGEROUS_KEYS.has(key);
 }
 

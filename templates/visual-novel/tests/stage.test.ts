@@ -176,13 +176,13 @@ end text`);
     });
   });
 
-  it("rejects reserved preset names without polluting Object.prototype", async () => {
+  it("rejects dangerous preset names without polluting Object.prototype", async () => {
     const story = await makeStory("");
     const manager = new StageManager(story.session());
     const prototype = Object.prototype as Record<string, any>;
 
     try {
-      for (const name of ["__proto__", "constructor", "prototype", "toString", "valueOf", "hasOwnProperty"]) {
+      for (const name of ["__proto__", "constructor", "prototype"]) {
         expect(
           () => manager.preset(name, () => manager.background({ url: "https://example.com/polluted.png" })),
           name,
@@ -193,6 +193,19 @@ end text`);
     } finally {
       delete prototype.background;
     }
+  });
+
+  it("treats other Object.prototype member names as ordinary own preset names", async () => {
+    const story = await makeStory("");
+    const manager = new StageManager(story.session());
+    const url = "https://example.com/named.png";
+
+    expect(() => manager.stage({ use: "valueOf" })).toThrow("Unknown stage preset: valueOf");
+
+    manager.preset("toString", () => manager.background({ url }));
+    const stage = manager.stage({ use: "toString" });
+    expect(stage.background?.asset?.url).toBe(url);
+    expect(manager.snapshot().background?.asset?.url).toBe(url);
   });
 
   it("compares backgrounds only by their effective asset", () => {

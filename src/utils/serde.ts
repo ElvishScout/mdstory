@@ -1,3 +1,7 @@
+import { isDangerousKey } from "./object.js";
+
+const hasOwn = (obj: object, key: PropertyKey): boolean => Object.prototype.hasOwnProperty.call(obj, key);
+
 interface Handler {
   match: (value: any) => boolean;
   wrap: (value: any) => any;
@@ -89,7 +93,9 @@ export function wrap(data: any): any {
         const result: Record<string, any> = {};
         seen.set(value, result);
         for (const key of Object.keys(value)) {
-          result[key] = _wrap(value[key]);
+          if (!isDangerousKey(key)) {
+            result[key] = _wrap(value[key]);
+          }
         }
         return result;
       }
@@ -148,7 +154,7 @@ export function unwrap(data: any): any {
     }
 
     if (typeof value.$type === "string" && "value" in value) {
-      const handler = handlers[value.$type];
+      const handler = hasOwn(handlers, value.$type) ? handlers[value.$type] : undefined;
       if (handler) {
         const result = handler.unwrap(_unwrap(value.value));
         seen.set(value, result);
@@ -159,7 +165,9 @@ export function unwrap(data: any): any {
     const result: Record<string, any> = {};
     seen.set(value, result);
     for (const key of Object.keys(value)) {
-      result[key] = _unwrap(value[key]);
+      if (!isDangerousKey(key)) {
+        result[key] = _unwrap(value[key]);
+      }
     }
     return result;
   }

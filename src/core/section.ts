@@ -4,7 +4,7 @@ import { renderTemplate } from "./renderer.js";
 import type { RenderOptions, RenderResult } from "./renderer.js";
 import type { LayeredScopeView } from "./session.js";
 import type { CompiledSection, CompiledTemplate } from "./compiler.js";
-import { mergeScripts } from "../utils/index.js";
+import { isDangerousKey, mergeScripts } from "../utils/index.js";
 
 export type { CompiledSection } from "./compiler.js";
 
@@ -152,7 +152,11 @@ export class Section {
     }
     const helpers: HelperMap = {};
     for (const section of chain) {
-      Object.assign(helpers, section.module.helpers);
+      for (const [name, fn] of Object.entries(section.module.helpers ?? {})) {
+        if (!isDangerousKey(name)) {
+          helpers[name] = fn;
+        }
+      }
     }
     return helpers;
   }

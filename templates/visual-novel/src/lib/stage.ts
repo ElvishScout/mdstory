@@ -1,4 +1,7 @@
 import type { Asset, Scope, StorySession } from "../../../../src";
+import { isDangerousKey } from "../../../../src/utils";
+
+const hasOwn = (obj: object, key: PropertyKey): boolean => Object.prototype.hasOwnProperty.call(obj, key);
 
 export interface StageOptions {
   use?: string;
@@ -35,14 +38,8 @@ interface InternalScope extends Scope {
   $presets?: Record<string, InternalStage>;
 }
 
-/** Names kept out of the plain-object preset namespace, including every Object.prototype member. */
-const RESERVED_PRESET_NAMES: ReadonlySet<string> = new Set([
-  ...Object.getOwnPropertyNames(Object.prototype),
-  "prototype",
-]);
-
 function assertPresetName(name: string): void {
-  if (RESERVED_PRESET_NAMES.has(name)) {
+  if (isDangerousKey(name)) {
     throw new Error(`Preset name is reserved: ${name}`);
   }
 }
@@ -56,7 +53,14 @@ export class StageManager {
   }
 
   private get currentLayer() {
-    return (this.session.data.scopes[this.session.data.currentPath ?? ""] ??= {}) as InternalScope;
+    const key = this.session.data.currentPath ?? "";
+    if (isDangerousKey(key)) {
+      throw new Error(`Scope layer name is reserved: ${key}`);
+    }
+    if (!hasOwn(this.session.data.scopes, key)) {
+      this.session.data.scopes[key] = {};
+    }
+    return this.session.data.scopes[key] as InternalScope;
   }
 
   private get currentStage() {
@@ -76,9 +80,12 @@ export class StageManager {
   private findPreset(name: string): InternalStage | undefined {
     assertPresetName(name);
     for (const path of this.scopePaths()) {
-      const preset = (this.session.data.scopes[path] as InternalScope | undefined)?.$presets?.[name];
-      if (preset) {
-        return preset;
+      if (!hasOwn(this.session.data.scopes, path)) {
+        continue;
+      }
+      const presets = (this.session.data.scopes[path] as InternalScope).$presets;
+      if (presets && hasOwn(presets, name)) {
+        return presets[name];
       }
     }
     return undefined;
@@ -90,7 +97,11 @@ export class StageManager {
       throw new Error("Cannot define a preset inside another preset");
     }
 
-    const preset = ((this.currentLayer.$presets ??= {})[name] ??= {}) as InternalStage;
+    const presets = (this.currentLayer.$presets ??= {});
+    if (!hasOwn(presets, name)) {
+      presets[name] = {};
+    }
+    const preset = presets[name];
     this.currentPreset = preset;
     try {
       inner?.();
@@ -136,7 +147,10 @@ export class StageManager {
     const stages: InternalStage[] = [];
 
     for (const path of this.scopePaths()) {
-      const stage = (this.session.data.scopes[path] as InternalScope | undefined)?.$stage;
+      if (!hasOwn(this.session.data.scopes, path)) {
+        continue;
+      }
+      const stage = (this.session.data.scopes[path] as InternalScope).$stage;
       if (!stage) {
         continue;
       }
@@ -149,7 +163,7 @@ export class StageManager {
     const result: Record<string, unknown> = {};
     for (let i = stages.length - 1; i >= 0; i--) {
       for (const [key, value] of Object.entries(stages[i])) {
-        if (key === "$isolated" || value === undefined) {
+        if (key === "$isolated" || isDangerousKey(key) || value === undefined) {
           continue;
         }
         if (value === null) {

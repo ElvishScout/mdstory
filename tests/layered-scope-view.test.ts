@@ -144,4 +144,28 @@ describe("LayeredScopeView access methods", () => {
     expect(view.get("name", false)).toBeUndefined();
     expect(view.get("name")).toBe("root");
   });
+
+  it("ignores dangerous keys on writes and hides them in keys and flat snapshots", () => {
+    const root: Scope = {};
+    const view = new LayeredScopeView([], [root]);
+
+    for (const key of ["__proto__", "constructor", "prototype"]) {
+      view.set(key, { polluted: true });
+      expect(view.has(key)).toBe(false);
+      expect(view.get(key)).toBeUndefined();
+    }
+    expect(Object.keys(root)).toEqual([]);
+    expect(Object.getPrototypeOf(root)).toBe(Object.prototype);
+    expect(view.keys()).toEqual([]);
+    expect(view.flat()).toEqual({});
+    expect(({} as Record<string, unknown>).polluted).toBeUndefined();
+
+    // A restored or malformed layer may already own the key; reads and copies still filter it.
+    const malformed = JSON.parse('{"__proto__":{"polluted":true},"constructor":"x","prototype":"y","safe":1}');
+    const filtered = new LayeredScopeView([], [malformed]);
+    expect(filtered.keys()).toEqual(["safe"]);
+    expect(filtered.flat()).toEqual({ safe: 1 });
+    expect(filtered.get("safe")).toBe(1);
+    expect(({} as Record<string, unknown>).polluted).toBeUndefined();
+  });
 });

@@ -1,5 +1,6 @@
 import type { HelperMap } from "../core/adapter.js";
 import type { SectionModule } from "../core/section.js";
+import { isDangerousKey } from "./object.js";
 
 function getScriptModuleId(index: number, sectionPath?: string[]) {
   let moduleId = "section";
@@ -38,13 +39,26 @@ export async function mergeScripts(scripts: string[], sectionPath?: string[]): P
   const merged: SectionModule = {};
   const helperMaps: HelperMap[] = [];
   for (const { helpers, ...hooks } of modules) {
-    Object.assign(merged, hooks);
+    for (const [name, hook] of Object.entries(hooks)) {
+      if (!isDangerousKey(name)) {
+        (merged as Record<string, unknown>)[name] = hook;
+      }
+    }
     if (helpers) {
       helperMaps.push(helpers);
     }
   }
   if (helperMaps.length) {
-    merged.helpers = Object.assign({}, ...helperMaps);
+    const combined: HelperMap = {};
+    for (const helperMap of helperMaps) {
+      for (const [name, fn] of Object.entries(helperMap)) {
+        if (isDangerousKey(name)) {
+          throw new Error(`Custom helper name is reserved by MdStory: ${name}`);
+        }
+        combined[name] = fn;
+      }
+    }
+    merged.helpers = combined;
   }
   return merged;
 }

@@ -1,4 +1,5 @@
 import { createElementHtml, type HtmlAttrs } from "../utils/html.js";
+import { isDangerousKey } from "../utils/object.js";
 import type { Env } from "./definitions.js";
 
 /** Output format produced by a render adapter. */
@@ -119,7 +120,7 @@ export const BUILTIN_HELPER_NAMES: readonly string[] = ["set", "eval", "input", 
 /** Throws when a custom helper map shadows one of the built-in helpers. */
 export function assertHelperNames(helpers: Record<string, unknown> | undefined): void {
   for (const name of Object.keys(helpers ?? {})) {
-    if (BUILTIN_HELPER_NAMES.includes(name)) {
+    if (BUILTIN_HELPER_NAMES.includes(name) || isDangerousKey(name)) {
       throw new Error(`Custom helper name is reserved by MdStory: ${name}`);
     }
   }

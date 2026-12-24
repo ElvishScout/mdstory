@@ -3,7 +3,7 @@ import type { InputType } from "./adapter.js";
 import type { Story } from "./story.js";
 import type { RenderOptions, RenderResult } from "./renderer.js";
 import type { HookParam } from "./section.js";
-import { unwrap, wrap, type TemplateData } from "../utils/index.js";
+import { isDangerousKey, unwrap, wrap, type TemplateData } from "../utils/index.js";
 
 /** Mutable state of a play session. */
 export interface StorySessionData {
@@ -232,6 +232,9 @@ export class LayeredScopeView {
    * leaf layer alone when `deep` is `false` — or `null` when no layer owns it.
    */
   private ownerLayer(key: string, deep: boolean = true): Scope | null {
+    if (isDangerousKey(key)) {
+      return null;
+    }
     for (let i = this.layers.length - 1; i >= 0; i--) {
       if (hasOwn(this.layers[i], key)) {
         return this.layers[i];
@@ -249,8 +252,11 @@ export class LayeredScopeView {
     return layer !== null ? layer[key] : undefined;
   }
 
-  /** `deep: false` always writes the leaf layer. */
+  /** `deep: false` always writes the leaf layer. Dangerous keys are ignored. */
   set(key: string, value: unknown, deep: boolean = true): void {
+    if (isDangerousKey(key)) {
+      return;
+    }
     const layer = this.ownerLayer(key, deep) ?? this.layers[this.layers.length - 1];
     layer[key] = value;
   }
@@ -273,7 +279,9 @@ export class LayeredScopeView {
     const keys = new Set<string>();
     for (const layer of this.layers) {
       for (const key of Object.keys(layer)) {
-        keys.add(key);
+        if (!isDangerousKey(key)) {
+          keys.add(key);
+        }
       }
     }
     return [...keys];
@@ -283,7 +291,11 @@ export class LayeredScopeView {
   flat(): Scope {
     const result: Scope = {};
     for (const layer of this.layers) {
-      Object.assign(result, layer);
+      for (const key of Object.keys(layer)) {
+        if (!isDangerousKey(key)) {
+          result[key] = layer[key];
+        }
+      }
     }
     return result;
   }
@@ -325,7 +337,7 @@ export class LayeredScopeView {
         if (layer !== null) {
           return layer[prop as string];
         }
-        if (hasOwn(view.assets, prop)) {
+        if (!isDangerousKey(prop as string) && hasOwn(view.assets, prop)) {
           return view.assets[prop as string];
         }
         return Reflect.get(target, prop, receiver);
@@ -338,7 +350,11 @@ export class LayeredScopeView {
         return true;
       },
       has(target, prop) {
-        return view.has(prop as string) || hasOwn(view.assets, prop) || Reflect.has(target, prop);
+        return (
+          view.has(prop as string) ||
+          (!isDangerousKey(prop as string) && hasOwn(view.assets, prop)) ||
+          Reflect.has(target, prop)
+        );
       },
       deleteProperty(_target, prop) {
         if (!writable) {
@@ -349,7 +365,8 @@ export class LayeredScopeView {
         return true;
       },
       ownKeys() {
-        return [...new Set([...Object.keys(view.assets), ...view.keys()])];
+        const assetKeys = Object.keys(view.assets).filter((key) => !isDangerousKey(key));
+        return [...new Set([...assetKeys, ...view.keys()])];
       },
       getOwnPropertyDescriptor(target, prop) {
         const layer = view.ownerLayer(prop as string);
@@ -361,7 +378,7 @@ export class LayeredScopeView {
             writable,
           };
         }
-        if (hasOwn(view.assets, prop)) {
+        if (!isDangerousKey(prop as string) && hasOwn(view.assets, prop)) {
           // Reported as configurable because the property is not the target's own.
           const descriptor = Reflect.getOwnPropertyDescriptor(view.assets, prop);
           return descriptor && { ...descriptor, configurable: true };
@@ -413,6 +430,16 @@ export class StorySession {
     this.env = {};
     this.playing = false;
     this.data = data ?? { scopes: {}, currentPath: null };
+    if (data) {
+      // Drop malformed reserved layer names instead of treating them as prototype keys.
+      const scopes: Record<string, Scope> = {};
+      for (const [key, layer] of Object.entries(data.scopes)) {
+        if (!isDangerousKey(key)) {
+          scopes[key] = layer;
+        }
+      }
+      this.data.scopes = scopes;
+    }
 
     // Invariant: the root layer always exists, so a {@link LayeredScopeView} is never
     // empty and hook writes can never be dropped. A fresh session seeds it with
@@ -431,7 +458,8 @@ export class StorySession {
   private layeredScope(path: string[]): LayeredScopeView {
     const layers: Scope[] = [this.data.scopes[""]];
     for (let depth = 1; depth <= path.length; depth++) {
-      const layer = this.data.scopes[pathToKey(path.slice(0, depth))];
+      const key = pathToKey(path.slice(0, depth));
+      const layer = hasOwn(this.data.scopes, key) ? this.data.scopes[key] : undefined;
       if (layer) {
         layers.push(layer);
       }
@@ -518,6 +546,9 @@ export class StorySession {
    */
   private async initSection(path: string[]): Promise<LayeredScopeView> {
     const pathKey = pathToKey(path);
+    if (isDangerousKey(pathKey)) {
+      throw new Error(`Section path is reserved: ${pathKey}`);
+    }
     const section = this.story.root.walk(path);
     if (section && pathKey !== "") {
       // Reset scope for this section (skip root — initialized from metadata).
@@ -533,7 +564,11 @@ export class StorySession {
     if (section.module.data) {
       const result = await this.invokeHook(view, section.module.data, {});
       if (result) {
-        Object.assign(this.data.scopes[pathKey], result);
+        for (const [key, value] of Object.entries(result)) {
+          if (!isDangerousKey(key)) {
+            this.data.scopes[pathKey][key] = value;
+          }
+        }
       }
     }
 

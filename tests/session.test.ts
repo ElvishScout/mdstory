@@ -2,7 +2,7 @@ import { describe, it, expect } from "vitest";
 import { parseStorySource } from "../src/core/parser.js";
 import { compileStory } from "../src/core/compiler.js";
 import { fromCompiled } from "../src/core/story.js";
-import type { StorySession } from "../src/core/session.js";
+import { StorySession } from "../src/core/session.js";
 import { drive } from "./drive.js";
 
 // ---------------------------------------------------------------------------
@@ -412,6 +412,18 @@ Some content.
     // Suspended at a yield: the saved position matches the section on screen.
     expect(session.save().currentPath).toBe("Start");
   });
+
+  it("filters reserved scope-layer names when restoring session data", async () => {
+    const story = await makeStory("# Start\n\nSome content.");
+    const scopes = JSON.parse('{"":{"safe":1},"__proto__":{"polluted":true},"constructor":{"x":1}}');
+
+    const session = new StorySession(story, { scopes, currentPath: null });
+
+    expect(Object.keys(session.data.scopes)).toEqual([""]);
+    expect(Object.getPrototypeOf(session.data.scopes)).toBe(Object.prototype);
+    expect(session.data.scopes[""].safe).toBe(1);
+    expect(({} as Record<string, unknown>).polluted).toBeUndefined();
+  });
 });
 
 // ---------------------------------------------------------------------------
@@ -448,6 +460,29 @@ export default {
     const bg = story.assets.bg.url;
     expect(steps[0].text).toContain(`${bg}|scope-name|${bg}|hook-name`);
     expect(story.assets.name.url).toMatch(/asset-name$/);
+  });
+
+  it("filters dangerous keys returned from data()", async () => {
+    const story = await makeStory(`\
+# Start
+<script>
+export default {
+  data() {
+    return { ["__proto__"]: { polluted: true }, constructor: "ctor", prototype: "proto", safe: 1 };
+  },
+};
+</script>
+
+Some content.
+`);
+    const session = story.session();
+
+    await drive(session.play(OPTIONS), (step) => (step.path.length ? { type: "end" } : { type: "continue" }));
+
+    const layer = session.data.scopes.Start;
+    expect(layer).toEqual({ safe: 1 });
+    expect(Object.getPrototypeOf(layer)).toBe(Object.prototype);
+    expect(({} as Record<string, unknown>).polluted).toBeUndefined();
   });
 });
 
