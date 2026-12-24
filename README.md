@@ -20,7 +20,7 @@ npm install -g @elvishscout/mdstory
 
 ## Quick Start
 
-An MdStory file is a Markdown document. Each file is a Section; heading levels (`#` `##` `###` …) produce nested child Sections with unlimited depth:
+A story file is a Markdown document. Each file is a Section, and heading levels (`#` `##` `###` …) create nested child Sections at any depth:
 
 ```markdown
 ---
@@ -60,7 +60,7 @@ The wooden bridge creaks under your weight, {{name}}.
 {{#nav null}}Cross into the light{{/nav}}
 ```
 
-Save as `story.md` and run:
+Save it as `story.md` and run:
 
 ```bash
 mdstory play story.md
@@ -81,7 +81,7 @@ mdstory play my-story.md
 # Options: --debug
 mdstory play my-story.md --debug
 
-# Build a standalone HTML file and open in browser
+# Build a standalone HTML file and open it in the browser
 mdstory build my-story.md
 
 # Options: -o <path>, -t <name|path>, -O <key=value>, --no-open, --debug
@@ -102,23 +102,23 @@ mdstory skills -a claude -g
 mdstory skills -d ./my-skills
 ```
 
-Without `-g`, skills go to the workspace (`.claude/skills`, `.codex/skills`, … under the current directory). The scope is asked for whenever `-g` is omitted and the terminal can answer — also with `-a` or `-d` — and falls back to the workspace with `-y` or without a TTY. With `-g` they go to the user directory (`~/.claude/skills`, `~/.codex/skills`, …), so every project of the current user picks them up; a custom `-d` path is always resolved against the current directory.
+Without `-g`, skills install in the current workspace (`.claude/skills`, `.codex/skills`, and so on). The CLI asks for the install scope whenever `-g` is omitted and the terminal is interactive, including when `-a` or `-d` is given; `-y` or a non-interactive terminal uses the workspace. With `-g`, skills install in the user directory (`~/.claude/skills`, `~/.codex/skills`, and so on), so every project of the current user can use them. A custom `-d` path is resolved against the current directory.
 
 ## Skills
 
-After installing skills, use `/mdstory-write` in your coding agent to create interactive stories:
+After installing the skills, use `/mdstory-write` in your coding agent to create interactive stories:
 
 ```
 /mdstory-write Write a mystery set in an abandoned space station. Include deeply nested sections and multiple endings.
 ```
 
-The agent will design the structure, write each file, run validations, and deliver a complete playable story.
+The agent designs the structure, writes each file, runs the checks, and delivers a complete playable story.
 
 ## Guide
 
 ### Section Structure
 
-Everything in MdStory is a **Section**. The file itself is the root Section; heading levels create nested children:
+Each file is a root Section, and heading levels create nested child Sections:
 
 | Heading | Depth | Relationship        |
 | ------- | ----- | ------------------- |
@@ -128,24 +128,29 @@ Everything in MdStory is a **Section**. The file itself is the root Section; hea
 | `###`   | 3     | Child of `##`       |
 | `####+` | 4+    | And so on           |
 
-**Entering**: Jumping to a deep Section renders ancestors outside-in (root → mid → target). Each Section's scope resets on entry, then `data()` and `onEnter()` run. Ancestor templates with `{{#nav}}` can intercept here.
+A thematic break (`---`, `***`, `___`) also opens a Section. It has no title, is always a leaf, and sits one level below the Section it appears in. A `---` directly under a line of text is a setext heading, not a separator; a raw `<hr/>` is ordinary content.
 
-**Leaving**: `onLeave` fires inside-out (deepest → ancestors), then the engine enters the target from the common ancestor outward.
+Entering a deep Section renders each Section on the path from root to target in order. On entry, a Section resets its scope, runs `data()` and `onEnter()`, and renders its template, so an ancestor template can redirect through `{{#nav}}` before deeper Sections are reached.
 
-**Same branch**: Jumping within a branch (e.g. `a.b.c` → `a.b.d`) only enters the new `a.b.d` — the common prefix is skipped. Jumping to the current Section triggers leave-then-re-enter (a "refresh").
+Leaving fires `onLeave` from the deepest Section through its ancestors, then the engine enters the target from the common ancestor outward.
 
-**Frontmatter** — YAML at the top sets metadata and root scope:
+Jumping within a branch (for example `a.b.c` to `a.b.d`) enters only the new `a.b.d`; the shared prefix stays entered. Jumping to the current Section leaves and re-enters it.
+
+**Frontmatter** — YAML at the top of a file sets metadata and the root Section's scope:
 
 ```yaml
 ---
 title: My Story
+author: Alice
 scope:
   name: Alice
   flags: {}
 ---
 ```
 
-**Explicit IDs**: Always give Sections an explicit id to keep navigation stable when renaming:
+`author` accepts a name or `{ name, email? }`.
+
+**Explicit IDs** — Give every navigation target an explicit id so renaming its heading does not break navigation:
 
 ```markdown
 ## Forest {#forest}
@@ -153,9 +158,9 @@ scope:
 ### Deep Woods {#path}
 ```
 
-IDs must be unique within the same parent Section. The same id under different parents is allowed.
+IDs are unique among siblings; the same id under different parents is allowed. An id must not contain `.`.
 
-A Section whose heading carries no id — a separator Section, or a heading written without `{#id}` — is named by an attrs-only paragraph that opens its body:
+A separator Section or a heading written without `{#id}` can be named by an attrs-only paragraph that opens its body:
 
 ```markdown
 ---
@@ -165,7 +170,33 @@ A Section whose heading carries no id — a separator Section, or a heading writ
 The old bridge.
 ```
 
-That paragraph is removed from the template. An attrs paragraph anywhere else in a body is ordinary content and never names a Section.
+The paragraph is removed from the template and names the Section. An attrs paragraph elsewhere in a body renders as an empty paragraph and does not name a Section.
+
+### Scope & Variables
+
+Variables live in scope layers. The root layer comes from frontmatter; every child Section has its own layer, initialized by `data()` each time the Section is entered.
+
+Layers form a stack from the root to the current Section. Reads return the nearest matching key. Writes modify the layer that already owns the key, or the current Section's layer when no layer owns it.
+
+```markdown
+## The Dungeon {#dungeon}
+
+<script>
+export default {
+  data() {
+    return { difficulty: 3 };
+  },
+  onEnter() {
+    // Write to the current layer
+    this.entered = true;
+    // Modify flags in the root layer
+    this.flags.dungeon = true;
+  },
+};
+</script>
+```
+
+A key returned by `data()` shadows an ancestor key for the rest of the Section's stay.
 
 ### Built-in helpers
 
@@ -176,18 +207,18 @@ The engine registers five built-in helpers in every host: `nav`, `input`, `set`,
 Use `{{#nav target}}label{{/nav}}` to move between Sections:
 
 ```markdown
-{{#nav "forest.path"}} A Section whose path ends with forest.path {{/nav}}
-{{#nav "path"}} A Section whose path ends with path {{/nav}}
-{{#nav null}} End story {{/nav}}
+{{#nav "forest.path"}}Enter the forest{{/nav}}
+{{#nav "path"}}Any Section whose path ends with path{{/nav}}
+{{#nav null}}End the story{{/nav}}
 ```
 
-A target is split on `.` into a sequence of ids, and a Section matches when its path from the root ends with that sequence. The search widens from the current Section one ancestor at a time — its own subtree, then its parent's, up to the root — and the nearest subtree holding a match decides. Inside that subtree the shallowest match wins, and the leftmost one in document order breaks a tie. `null` ends the story, and a target that matches nothing throws when the reader picks it.
+A target is split on `.` into a sequence of ids, and a Section matches when its path from the root ends with that sequence. The search starts at the current Section and widens one ancestor at a time: its own subtree, then its parent's subtree, up to the root. The nearest subtree containing a match decides the result. Inside that subtree the shallowest match wins, and the leftmost match in document order breaks a tie. `null` ends the story. A target that matches no Section throws when the reader chooses it.
 
-Sections with no `{{#nav}}` auto-advance depth-first. Selecting the current Section re-enters it (leave → parent → re-enter).
+Sections without `{{#nav}}` auto-advance depth-first. Selecting the current Section leaves and re-enters it.
 
 #### Inputs
 
-Inputs are submitted together when leaving a Section. Values are written to the nearest scope layer that owns the key, or to the current Section's layer when no layer owns it:
+Inputs are submitted together when the Section is left, and submitted values follow the scope write rule above. Prefix a variable name with `:` — `{{input "string" :name="Alice"}}` — to write to the current Section's own layer; an ancestor layer that owns the key keeps its value.
 
 ```markdown
 {{input "string" name="Alice"}}
@@ -195,40 +226,40 @@ Inputs are submitted together when leaving a Section. Values are written to the 
 {{input "boolean" brave=true}}
 ```
 
-Prefix the variable name with `:` — `{{input "string" :name="Alice"}}` — to always write the current Section's own layer; an ancestor layer that owns the key keeps its value.
-
 Reference variables with `{{name}}`.
 
 #### Assignment
 
-`{{set name=value}}` writes scope variables while the Section renders. It takes any number of pairs and renders nothing:
+`{{set name=value}}` takes any number of pairs, writes scope variables while the Section renders, and renders nothing:
 
 ```markdown
 {{set greeting="Hello"}}
 {{greeting}}, {{name}}.
 ```
 
-Each key is written to the nearest scope layer that owns it, or to the current Section's layer when no layer owns it. The expressions that follow the tag, and the helpers that run later in the same render, read the new value.
+Writes follow the scope write rule above. Expressions after the tag and helpers that run later in the same render read the new value.
 
 #### Local assignment
 
-Prefix a key with `:` in `{{set}}` to always write the current Section's own layer — an ancestor layer that owns the key keeps its value:
+Prefix a key with `:` in `{{set}}` to write to the current Section's own layer:
 
 ```markdown
 {{set :greeting="Hello"}}
 {{greeting}}, {{name}}.
 ```
 
+This uses the same current-layer write as `:name` in `{{input}}`.
+
 #### Evaluation
 
-`{{eval "expr"}}` evaluates a JavaScript expression against the render context and renders its value. Every scope variable is in reach by name, with the assets underneath; the context is read-only, and an unknown name throws:
+`{{eval "expr"}}` evaluates a JavaScript expression against the render context and renders its value. Every scope variable is in reach by name, with the assets underneath. The context is read-only, and an unknown name throws:
 
 ```markdown
 {{eval "gold * 2"}}
 {{set total=(eval "gold * 2")}}
 ```
 
-The second form writes the result through `{{set}}`. A tag resolves all of its arguments before its helper runs, so an expression sees the values written by earlier `{{set}}` tags, not by its own: write `{{set a=1}}{{set b=(eval "a + 1")}}`.
+The second form writes the result through `{{set}}`. A tag resolves all of its arguments before its helper runs, so an expression reads values written by earlier `{{set}}` tags, not values written by its own tag. Write `{{set a=1}}{{set b=(eval "a + 1")}}` to split such a dependency into two tags.
 
 #### Line breaks
 
@@ -236,7 +267,7 @@ The second form writes the result through `{{set}}`. A tag resolves all of its a
 
 ### Section modules
 
-Each `<script>` block is an ES module whose default export is the **section module**: the lifecycle hooks `data` / `onEnter` / `onLeave`, plus optional `helpers` (see [Story-defined helpers](#story-defined-helpers)). Hooks run on every entry, with the section's layered scope bound as `this`:
+Each `<script>` block is an ES module whose default export is the section module: the lifecycle hooks `data`, `onEnter` and `onLeave`, plus optional `helpers` (see [Story-defined helpers](#story-defined-helpers)). Hooks run on every entry, with the Section's scope bound as `this` and passed as the `scope` parameter:
 
 | Hook      | Signature                  | When                            |
 | --------- | -------------------------- | ------------------------------- |
@@ -244,9 +275,9 @@ Each `<script>` block is an ES module whose default export is the **section modu
 | `onEnter` | `({ scope }, env)`         | After `data()` returns          |
 | `onLeave` | `({ scope, target }, env)` | Leaving Section / story end     |
 
-`this` is a Proxy over the scope layers — reads walk up layers to find the nearest key and then fall back to the story's `assets`; writes modify the owning layer. Both `this.flags.x = true` and `this.health = 50` persist correctly. The `scope` parameter is the same object as `this`, kept for compatibility — arrow functions can't receive the `this` binding, but can destructure `scope` from the parameter instead. It is also the object the Section's template renders against, so a hook and the template that follows it read one context.
+`this` is a proxy over the scope layers: reads find the nearest key in the layers and then fall back to the story's `assets`; writes modify the owning layer. Both `this.flags.x = true` and `this.health = 50` persist. The `scope` parameter is the same object; arrow functions do not receive a `this` binding and read the context from `scope` instead. The Section's template renders against the same object, so a hook and the template that follows it read one context.
 
-`env` is the hook's second argument and holds host-provided objects (from `PlayOptions.env` in the library API), shared by all hooks and helpers for the duration of a play loop. It is re-supplied by the host on every play and is NOT included in save/load — never store story state in `env`; use scope variables instead. `target` is the dot-separated path of the navigation destination, or `null` if the story is ending.
+`env` is the second hook argument. It holds host-provided objects from `PlayOptions.env`, shared by all hooks and helpers for one play loop. The host supplies it again on every play and it is not included in save/load; store story state in scope variables. `target` is the dot-separated navigation destination, or `null` when the story ends.
 
 **Example**:
 
@@ -281,38 +312,12 @@ You found 50 gold pieces!
 {{/if}}
 ```
 
-## Scope & Variables
+### Custom Adapters and Helpers
 
-Variables in MdStory live in **scope**. Every Section has its own scope layer: the root Section's scope comes from frontmatter, and child Sections initialize their layer via `data()` on each entry.
+Rendering uses two independent pieces:
 
-Scopes form a stack from root to the current Section. Reads walk up the stack and return the nearest matching key. Writes modify the layer that already owns the key, or the current Section's own layer if the key is not found.
-
-```markdown
-## The Dungeon {#dungeon}
-
-<script>
-export default {
-  data() {
-    return { difficulty: 3 };
-  },
-  onEnter() {
-    // Write to the current layer
-    this.entered = true;
-    // Look up and modify flags in the root scope
-    this.flags.dungeon = true;
-  },
-};
-</script>
-```
-
-> **Note**: Do not use `$type` as a key in scope. MdStory reserves `$type` internally for save/load serialization of special types.
-
-## Custom Adapters and Helpers
-
-Rendering is split into two independent pieces:
-
-- **Adapter** — how the built-in controls (`input`, `nav`, `linebreak`) and the surrounding Markdown become output. Pass `"markdown"`, `"html"` or your own `RenderAdapter` through `PlayOptions.adapter`; it defaults to `"markdown"`.
-- **Helpers** — extra Handlebars helpers, passed through `PlayOptions.helpers`. They are purely additive: the engine always registers the five built-ins (`set`, `eval`, `input`, `nav`, `linebreak`), and a custom helper that shadows one of their names is rejected.
+- **Adapter** — converts the built-in controls (`input`, `nav`, `linebreak`) and surrounding Markdown into output. Pass `"markdown"`, `"html"` or a custom `RenderAdapter` through `PlayOptions.adapter`; it defaults to `"markdown"`.
+- **Helpers** — extra Handlebars helpers passed through `PlayOptions.helpers`. The engine always registers the five built-in helpers, and a custom helper with a built-in name is rejected.
 
 ```ts
 import { fromSource, type HelperFn, type RenderAdapter, type StoryDecision } from "@elvishscout/mdstory";
@@ -356,23 +361,23 @@ while (!step.done) {
 
 A helper is called as `fn.call(scope, param, env)` and runs synchronously.
 
-`param` carries both what the template call supplied and the rendering context of the Section:
+`param` carries the arguments supplied by the template call and the rendering context of the Section:
 
-| Property    | Type                                | Description                                                                        |
-| ----------- | ----------------------------------- | ---------------------------------------------------------------------------------- |
-| `args`      | `any[]`                             | Positional arguments from the template, already resolved.                          |
-| `options`   | `Record<string, any>`               | Named arguments from the template hash, already resolved.                          |
-| `children`  | `(() => string) \| undefined`       | Renders the block content with the current context, trimmed; `undefined` inline.   |
-| `otherwise` | `(() => string) \| undefined`       | Renders the `{{else}}` branch the same way; `undefined` when the block has none.   |
-| `scope`     | `Readonly<Record<string, unknown>>` | Live read-only view of the render context (scope → assets) — also bound as `this`. |
-| `format`    | `"markdown" \| "html"`              | Format of the active adapter.                                                      |
-| `escape`    | `(value: unknown) => string`        | Escapes a value for the active format.                                             |
+| Property    | Type                                | Description                                                                       |
+| ----------- | ----------------------------------- | --------------------------------------------------------------------------------- |
+| `args`      | `any[]`                             | Positional arguments from the template, already resolved.                         |
+| `options`   | `Record<string, any>`               | Named arguments from the template hash, already resolved.                         |
+| `children`  | `(() => string) \| undefined`       | Renders the block content with the current context, trimmed; `undefined` inline.  |
+| `otherwise` | `(() => string) \| undefined`       | Renders the `{{else}}` branch the same way; `undefined` when the block has none.  |
+| `scope`     | `Readonly<Record<string, unknown>>` | Live read-only view of the render context (scope → assets), also bound as `this`. |
+| `format`    | `"markdown" \| "html"`              | Format of the active adapter.                                                     |
+| `escape`    | `(value: unknown) => string`        | Escapes a value for the active format.                                            |
 
 `children` and `otherwise` are lazy: nothing inside a branch runs until the helper calls it, and each branch renders at most once however often it is called. A branch the helper never calls contributes no `inputs` and no `navs`.
 
-`env` is the host environment (from `PlayOptions.env`), the same object hooks receive — defaults to an empty object.
+`env` is the host environment from `PlayOptions.env`, the same object hooks receive; it defaults to an empty object.
 
-`HelperOutput` is a string — escaped for the active format — or an object:
+`HelperOutput` is a string escaped for the active format, or an object:
 
 | Property | Type           | Description                                          |
 | -------- | -------------- | ---------------------------------------------------- |
@@ -381,11 +386,11 @@ A helper is called as `fn.call(scope, param, env)` and runs synchronously.
 | `navs`   | `NavChoice[]`  | Navigation choices contributed to the session.       |
 | `inputs` | `InputField[]` | Input fields contributed to the session.             |
 
-Contributed `navs` and `inputs` reach the host and the session in every adapter; the visible control is still whatever `text` contains. A helper that returns nothing renders nothing.
+Contributed `navs` and `inputs` reach the host and the session in every adapter; the visible control is whatever `text` contains. A helper that returns nothing renders nothing.
 
-`scope` is read live: a value written earlier in the same render (`{{set}}`, or a branch the helper itself renders) is already visible, and assets are readable underneath the scope. Helpers cannot change it — writes, deletes and shape changes throw; state changes belong in hooks, `{{input}}` or `{{set}}` — and cannot be asynchronous: a returned promise renders as nothing, so anything that has to wait must be prepared by the host or by a section module hook.
+`scope` is read live: a value written earlier in the same render (`{{set}}`, or a branch the helper itself renders) is already visible, and assets are readable underneath the scope. Writes, deletes and shape changes throw; state changes belong in hooks, `{{input}}` or `{{set}}`. A returned promise renders as nothing; work that has to wait is prepared by the host or by a section module hook.
 
-Use them in templates just like built-ins:
+Use helpers in templates like built-ins:
 
 ```markdown
 {{#spoiler}}The butler did it.{{/spoiler}}
@@ -393,7 +398,7 @@ Use them in templates just like built-ins:
 
 ### Story-defined helpers
 
-A story declares its own helpers from a section `<script>`. They are registered when the story is parsed, so they work in every host — the CLI, the built page and any custom host.
+A story declares its own helpers in a Section's `<script>`. They are registered when the story is parsed, so they work in every host — the CLI, the built page and any custom host.
 
 ```markdown
 ---
@@ -418,10 +423,10 @@ export default {
 You carry {{coins gold}}.
 ```
 
-- Helpers are scoped like variables: a section sees its own helpers and those of its ancestors, and its own shadow an ancestor's helper of the same name. Ancestors and siblings do not see them.
+- Helpers follow the same scope chain as variables: a Section sees its own helpers and those of its ancestors, and its own helper shadows an ancestor helper of the same name. Ancestors and siblings do not see it.
 - `set`, `eval`, `input`, `nav` and `linebreak` are reserved.
-- The contract is the same as for host helpers: synchronous, invoked as `fn.call(scope, param, env)`.
-- A story helper takes precedence over a host helper of the same name; host helpers fill in the names a story does not declare.
+- The contract matches host helpers: synchronous, called as `fn.call(scope, param, env)`.
+- A story helper takes precedence over a host helper of the same name; host helpers provide the names a story does not declare.
 
 ## More Resources
 

@@ -1,6 +1,6 @@
 # MdStory 默认模板
 
-MdStory 内置的默认网页播放器模板，基于 Svelte 5 + TypeScript + Vite + Tailwind CSS 构建。
+MdStory 内置的默认网页播放器模板，使用 Svelte 5、TypeScript、Vite 与 Tailwind CSS 构建。
 
 ## 模板选项
 
@@ -16,11 +16,7 @@ npx mdstory build story.md -O showHeader=true
 
 ## 额外的 Handlebars helper
 
-默认模板在 MdStory 内置 helper 之外，还提供了：
-
-### `{{embed}}`
-
-嵌入外部资源，渲染为 `<object>` 元素。可用作行内 helper：
+在 MdStory 内置 helper 之外，本模板提供 `{{embed}}`。它嵌入外部资源并渲染为 `<object>` 元素，可作为行内 helper 使用：
 
 ```markdown
 {{embed "image.png"}}
@@ -42,14 +38,14 @@ npx mdstory build story.md -O showHeader=true
 
 ## 故事与选项
 
-模板通过 `useInjected()` 拿到要播放的故事和选项：
+模板通过 `useInjected()` 获取要播放的故事和选项：
 
 ```ts
 const { story, options } = await useInjected();
 ```
 
-- `story`：已构建好的 `Story`，交给 `StoryPlayer` 即可。
-- `options`：`mdstory build -O key=value` 传入的选项，会被 URL 查询参数覆盖（`?showHeader=false`）；未提供的选项由模板自行兜底。
+- `story`：已构建好的 `Story`，传给 `StoryPlayer`。
+- `options`：`mdstory build -O key=value` 传入的选项，可被 URL 查询参数覆盖（`?showHeader=false`）；未提供的选项按模板默认值处理。
 
 ## 本地开发
 
@@ -61,17 +57,17 @@ npm install
 npm run dev
 ```
 
-`vite.config.ts` 会解析 `placeholder.md` 作为 dev 下的故事来源，模板代码与构建产物完全一致。
+`vite.config.ts` 将 `placeholder.md` 解析为开发模式下的故事来源；构建产物使用同一套模板代码。
 
-修改 `placeholder.md` 或 `src/` 下的源码，Vite 会热更新。
+修改 `placeholder.md` 或 `src/` 下的源码时，Vite 会热更新。
 
-构建产物（`mdstory build` 实际使用的模板）：
+构建模板产物（`mdstory build` 使用的模板）：
 
 ```bash
 npm run build
 ```
 
-产物输出到 `dist/index.html`，CSS/JS 会被内联为单文件；直接打开时展示 placeholder 故事。
+产物输出到 `dist/index.html`，CSS/JS 内联为单文件；直接打开时显示占位故事。
 
 ## 文件结构
 
@@ -92,4 +88,4 @@ templates/default/
 └── vite.config.ts          # 解析 placeholder.md 作为 dev 故事来源，打包为单文件
 ```
 
-关于 MdStory 的故事语法与 CLI 用法，请参阅项目根目录的文档。
+关于 MdStory 的故事语法与 CLI 用法，请参阅[项目根目录的文档](../../README.zh-CN.md)。

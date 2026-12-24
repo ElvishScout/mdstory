@@ -1,6 +1,6 @@
 # MdStory Writing Guide
 
-MdStory is an interactive fiction format. A story is a Markdown document: headings form a tree of Sections, the body of each Section is a Handlebars template, and `<script>` blocks export a section module whose hooks and helpers read and write variables.
+MdStory is an interactive fiction format built on Markdown and Handlebars. A story file is a Markdown document: headings form a Section tree, each Section's body is a Handlebars template, and each `<script>` block exports a section module whose hooks and helpers read and write variables.
 
 ## 1. Model
 
@@ -11,15 +11,15 @@ MdStory is an interactive fiction format. A story is a Markdown document: headin
 | Scope layer    | The variables owned by one Section. The layers from the root to the current Section form a chain.                                            |
 | Section module | The default export of a Section's `<script>` blocks: the `data`, `onEnter` and `onLeave` hooks plus optional `helpers`.                      |
 
-Frontmatter, `<script>` and `<style>` lines are removed from every template, as is the attrs-only paragraph that names a Section (§2.2). A heading written for navigation alone (`## {#id}`) is left out of its own template; every other heading line is part of it and renders as a heading.
+Frontmatter, `<script>` and `<style>` lines are removed from every template, along with the attrs-only paragraph that names a Section (§2.2). A heading written for navigation alone (`## {#id}`) is left out of its own template; every other heading line remains in the template and renders as a heading.
 
-Reaching a Section walks down from the root: each Section on the path is initialized and rendered in turn, and each of them may offer `{{#nav}}` choices that redirect the reader before the deeper Sections are reached.
+Reaching a Section walks down from the root: each Section on the path is initialized and rendered in turn, and each may offer `{{#nav}}` choices that redirect the reader before deeper Sections are reached.
 
 ## 2. Document layout
 
 ### 2.1 Frontmatter
 
-A YAML block at the top of a file sets metadata:
+A YAML block at the top of a file sets metadata. Every field is optional:
 
 ```yaml
 ---
@@ -56,7 +56,11 @@ Frontmatter blocks in included files merge into the same metadata; a later block
 
 A heading may carry an explicit id: `## Forest {#forest}`, written at the end of the heading line. Without one, the heading text is the id, Markdown markup included; a heading with neither text nor id receives a generated id (`id_0`, `id_1`, … in document order, skipping every id written in the document).
 
-A Section whose heading carries no id — a separator Section, or a heading written without `{#id}` — is named by an attrs-only paragraph that opens its body:
+A heading outside blockquotes and lists opens a Section; a heading inside a blockquote or a list is ordinary content. A setext heading (a line of text over `===` or `---`) opens a Section as well.
+
+A thematic break (`---`, `***`, `___`) opens a Section too. It has no title, receives a generated id unless an attrs-only paragraph names it, and is always a leaf: the next heading or separator closes it. It sits one level below the Section it appears in, so it does not close that Section. A `---` directly under a line of text is a setext heading, not a separator. A raw `<hr/>` is ordinary content.
+
+A Section whose heading has no explicit id — a separator Section, or a heading written without `{#id}` — can be named by an attrs-only paragraph that opens its body:
 
 ```markdown
 ---
@@ -66,16 +70,12 @@ A Section whose heading carries no id — a separator Section, or a heading writ
 The old bridge.
 ```
 
-That paragraph must be the first block of the body, with nothing but blank lines between it and the heading or separator. It names the Section and is not part of its template. An attrs paragraph anywhere else, one that follows content, one without an id, and one under a Section that already has an id are ordinary content: they render as an empty paragraph and never name a Section.
+That paragraph must be the first block of the body, with nothing but blank lines between it and the heading or separator. It gives the Section its id and is not part of the template. An attrs paragraph anywhere else, one that follows content, one without an id, and one under a Section that already has an explicit id are ordinary content: they render as an empty paragraph and do not name a Section.
 
 - An id containing `.` fails the parse, so a title containing `.` needs an explicit id.
 - Two siblings with the same id fail the parse; the same id under different parents is allowed. Since the id defaults to the title, two sibling headings with the same text need explicit ids.
-- Every Section that is a navigation target gets an explicit id, so that renaming its heading keeps the navigation working.
-- Ids are short, stable and ASCII.
-
-Headings open Sections at the top level of a template only: a heading inside a blockquote or a list is ordinary content. A setext heading (a line of text over `===` or `---`) opens a Section as well.
-
-A thematic break at the top level of a template (`---`, `***`, `___`) opens a Section too. It has no title, receives a generated id unless an attrs-only paragraph names it (§2.2), and is always a leaf: the next heading or separator closes it. It sits one level below the Section it appears in, so it never closes that Section. A `---` directly under a line of text is a setext heading, not a separator. A separator inside a blockquote or a list, and a raw `<hr/>`, are ordinary content.
+- Give every Section that is a navigation target an explicit id, so renaming its heading keeps navigation working.
+- Use short, stable, ASCII ids.
 
 ### 2.3 Script and style blocks
 
@@ -103,7 +103,7 @@ export default {
 </script>
 ```
 
-Several `<script>` blocks in one Section are merged into one module: a later block overrides a hook of the same name, and their `helpers` maps are combined. Scripts are loaded as standalone modules when the story is parsed, so they cannot import other files by relative path, and a script that fails to load fails the parse.
+Several `<script>` blocks in one Section are merged into one module: a later block overrides a hook of the same name, and their `helpers` maps are combined. Scripts load as standalone modules when the story is parsed, so they cannot import other files by relative path, and a script that fails to load fails the parse.
 
 A section module may also export `helpers`: Handlebars helpers visible to the Section that declares them and to all its descendants.
 
@@ -119,7 +119,7 @@ export default {
 </script>
 ```
 
-Helpers are scoped like variables: a Section sees its own helpers and those of its ancestors, and its own shadow an ancestor's helper of the same name. Ancestors and siblings do not see them. `set`, `eval`, `input`, `nav` and `linebreak` are reserved, and a story helper shadows a host helper of the same name.
+Helpers are scoped like variables: a Section sees its own helpers and those of its ancestors, and its own helper shadows an ancestor's helper of the same name. Ancestors and siblings do not see them. `set`, `eval`, `input`, `nav` and `linebreak` are reserved; a reserved name fails the parse. A story helper shadows a host helper of the same name.
 
 A helper runs synchronously, called as `fn.call(scope, param, env)`; a promise it returns renders as nothing. `this` and `param.scope` are the same read-only view of the render context: reads resolve scope, then assets, at the moment the helper runs, so a value written earlier in the same render (§7.3) is visible, while writes, deletes and shape changes throw. `param` also carries `args`, `options`, `children`, `otherwise`, `format` and `escape`. `children` and `otherwise` render the block content and the `{{else}}` branch: nothing inside a branch runs until the helper calls it, each branch renders at most once, and a branch the helper never calls contributes no inputs and no navs. A helper returns a string, an object `{ text, raw?, navs?, inputs? }`, or nothing. `text` is escaped for the output format unless `raw` is `true`; `navs` and `inputs` reach the host and the session in every adapter.
 
@@ -160,7 +160,7 @@ Every other Section's layer is cleared each time the Section is entered, before 
 
 ### 3.3 Serialization
 
-Saving a session stores every layer and the current position. Layer values are serialized to JSON: `Date`, `Map`, `Set`, `RegExp`, `BigInt`, `URL`, `undefined` and non-finite numbers are restored on load. `$type` is reserved by the serializer and must not be used as a variable name. A function in a layer cannot be saved: `save()` throws.
+Saving a session stores every layer and the current position. Layer values are serialized to JSON: `Date`, `Map`, `Set`, `RegExp`, `BigInt`, `URL`, `undefined` and non-finite numbers are restored on load. A function in a layer cannot be saved: `save()` throws.
 
 ## 4. Hooks
 
@@ -172,7 +172,7 @@ Saving a session stores every layer and the current position. Layer values are s
 
 - `data()` returns the variables of the Section's own layer and reads ancestors through `this`; state changes belong in `onEnter()` and `onLeave()`.
 - `onEnter()` applies the state changes of the current visit.
-- `onLeave()` settles state. `target` is the resolved destination as a dot-separated path from the first heading below the root, or `null` when the story ends.
+- `onLeave()` settles state for the Section being left. `target` is the resolved destination as a dot-separated path from the first heading below the root, or `null` when the story ends.
 - Hooks may be `async`.
 - A function or method shorthand can use `this`; an arrow function reads the context from the `scope` parameter.
 - `env`, the second argument of every hook and every helper, holds host-provided objects shared by the whole play loop. The host supplies it on every play and it is not saved; story state goes into scope variables.
@@ -182,7 +182,7 @@ Saving a session stores every layer and the current position. Layer values are s
 ### 5.1 The nav helper
 
 ```markdown
-{{#nav "forest.path"}}Any Section whose path ends with forest.path{{/nav}}
+{{#nav "forest.path"}}Enter the forest{{/nav}}
 {{#nav "path"}}Any Section whose path ends with path{{/nav}}
 {{#nav null}}End the story{{/nav}}
 ```
@@ -191,7 +191,7 @@ Saving a session stores every layer and the current position. Layer values are s
 
 A target is split on `.` into a sequence of ids. A Section matches when its path from the root ends with that sequence, so `"b"` matches `a.b` and `x.y.b`, while `"a.b"` matches `a.b` and not `x.a.b`.
 
-The search widens from the current Section one ancestor at a time: its own subtree, then its parent's, and so on up to the root. The nearest subtree holding a match decides the result; inside it the shallowest match wins, and the leftmost one in document order breaks a tie.
+The search starts at the current Section and widens one ancestor at a time: its own subtree, then its parent's, and so on up to the root. The nearest subtree holding a match decides the result; inside it the shallowest match wins, and the leftmost one in document order breaks a tie.
 
 `null` ends the story. A target that matches nothing throws when the reader picks it.
 
@@ -220,7 +220,7 @@ Leaving walks from the current Section up to the deepest Section shared with the
 {{input "boolean" brave=false}}
 ```
 
-The positional argument is the type: `string` (the default), `number` or `boolean`. One `name=default` pair names the variable and its initial value; when a call writes several pairs, the last one is used and the others are ignored. Prefix the name with `:` — `{{input "string" :name="Traveler"}}` — to always write the current Section's own layer instead.
+The positional argument is the type: `string` (the default), `number` or `boolean`. One `name=default` pair names the variable and its initial value; when a call has several pairs, the first pair is used and the rest are ignored. Prefix the name with `:` — `{{input "string" :name="Traveler"}}` — to write to the current Section's own layer instead.
 
 Inputs are submitted when the reader leaves the Section and are written by the rule of §3.1. `onLeave` runs after that, so it reads the submitted values. A submitted string keeps its text, a number is parsed with `Number()` and becomes `null` when empty, and a boolean is `true` only when checked.
 
@@ -269,11 +269,11 @@ Templates use standard Handlebars: an undefined variable renders as empty and co
 You have {{total}} gold coins.
 ```
 
-`{{set}}` takes any number of `name=value` pairs and writes each one while the Section renders, by the rule of §3.1. Prefix a key with `:` to always write the current Section's own layer: an ancestor layer that owns the key keeps its value. The expressions that follow it, and the helpers that run later in the same render, read the new value.
+`{{set}}` takes any number of `name=value` pairs and writes each one while the Section renders, by the rule of §3.1. Prefix a key with `:` to write to the current Section's own layer: an ancestor layer that owns the key keeps its value. The expressions that follow it, and the helpers that run later in the same render, read the new value.
 
 `{{eval}}` takes one string and evaluates it as a JavaScript expression against the render context: every scope variable is in reach by name, with the assets underneath. The context is read-only, so an expression cannot assign to a scope variable, and an unknown name throws a `ReferenceError`. The value is the helper's value: `{{eval "a + b"}}` renders the sum and `{{set total=(eval "a + b")}}` writes it. Handlebars resolves every argument of a tag before its helper runs, so an expression reads the context as it was when its own tag started: a value written by an earlier `{{set}}` tag is visible, one written by the same tag is not. Split such a dependency into two tags: `{{set a=1}}{{set b=(eval "a + 1")}}`.
 
-A host can register extra helpers; the built-in page templates add `{{embed}}`. A story declares its own in a `<script>` block (§2.3).
+A host can register extra helpers. The page templates add `{{embed}}`; the visual-novel template also adds `{{#preset}}`, `{{stage}}` and `{{background}}`. A story declares its own helpers in a `<script>` block (§2.3).
 
 ### 7.4 Markdown
 
