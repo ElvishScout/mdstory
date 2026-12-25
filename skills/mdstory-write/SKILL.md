@@ -7,11 +7,11 @@ description: Write interactive fiction using the MdStory format — Markdown + H
 
 MdStory 用 Markdown 与 Handlebars 写互动小说：标题层级构成 Section 树，每个 Section 的正文是模板，`<script>` 块导出 section module，其中包含 `data`、`onEnter`、`onLeave` 三个 hook 和可选的 `helpers`。
 
-格式规则见 @!#PACKAGE_ROOT/docs/WRITING_GUIDE.md。本技能规定写作流程与检查标准。除非开发 MdStory 本身或编写自定义模板，不阅读 MdStory 源码。
+格式规则见 @!#PACKAGE_ROOT/docs/WRITING_GUIDE.md。内置模板位于 @!#PACKAGE_ROOT/templates/，各模板目录下的 README.md 说明该模板的播放行为、额外 Handlebars helper 与模板选项。本技能规定写作流程与检查标准。除非开发 MdStory 本身或编写自定义模板，不阅读 MdStory 源码和模板源码。
 
 ## 流程
 
-1. 阅读格式参考：@!#PACKAGE_ROOT/docs/WRITING_GUIDE.md，以及 @!#PACKAGE_ROOT/examples/compact/ 下的完整示例。
+1. 阅读格式参考：@!#PACKAGE_ROOT/docs/WRITING_GUIDE.md，以及 @!#PACKAGE_ROOT/examples/compact/ 下的完整示例；针对某个内置模板写作时，阅读 @!#PACKAGE_ROOT/templates/{模板名}/README.md。
 2. 确认设定：主题、篇幅、分支结构、结局数量。
 3. 设计结构：列出 Section 层级、id、分支点与结局；分文件时确定主入口与 `!include` 关系。
 4. 编写主入口：frontmatter（`title`、`author`、`scope`、`assets`）、根 Section module、`!include`。
