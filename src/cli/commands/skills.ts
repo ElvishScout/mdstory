@@ -19,33 +19,34 @@ export type SkillsScope = "workspace" | "user";
 // ---------------------------------------------------------------------------
 // Placeholder resolution
 // ---------------------------------------------------------------------------
-// Rules: `!#` followed by uppercase letters, underscores, digits; no digit at
-// start; optional trailing / for directories.
-const PLACEHOLDER_RE = /!#([A-Z][A-Z0-9_]*)/g;
-
-/** Maps placeholder names to project-root-relative paths. */
-const PLACEHOLDER_PATHS: Record<string, string> = {
-  PACKAGE_ROOT: "./",
-};
+// Rules: `%NAME%` where NAME is uppercase letters, underscores or digits,
+// not starting with a digit.
+const PLACEHOLDER_RE = /%([A-Z][A-Z0-9_]*)%/g;
 
 /**
- * Replace all `!#PLACEHOLDER` occurrences in `content` with real filesystem
- * paths.  When the package is installed inside a project's `node_modules`
- * the paths are relative to `cwd`; for a global install they are absolute.
+ * Replace all `%PLACEHOLDER%` occurrences in `content` with their injected
+ * values.
  */
-function resolvePlaceholders(content: string, packageRoot: string, isRelative: boolean): string {
+function resolvePlaceholders(content: string, values: Record<string, string>): string {
   return content.replace(PLACEHOLDER_RE, (match, name) => {
-    const relativePath = PLACEHOLDER_PATHS[name];
-    if (relativePath === undefined) {
-      console.warn(`  [warn] Unknown placeholder: !#${name}`);
+    const value = values[name];
+    if (value === undefined) {
+      console.warn(`  [warn] Unknown placeholder: %${name}%`);
       return match;
     }
-    const absolute = path.resolve(packageRoot, relativePath);
-
-    let resolved = isRelative ? path.relative(process.cwd(), absolute) : absolute;
-    resolved = path.normalize(resolved).replace(/\\/g, "/").replace(/\/$/, "");
-    return resolved;
+    return value;
   });
+}
+
+/**
+ * Resolve the package root for injection into skill files.  When the package
+ * is installed inside a project's `node_modules` the path is relative to
+ * `cwd`; for a global install it is absolute.
+ */
+function resolvePackageRoot(packageRoot: string, isRelative: boolean): string {
+  const absolute = path.resolve(packageRoot);
+  const resolved = isRelative ? path.relative(process.cwd(), absolute) : absolute;
+  return path.normalize(resolved).replace(/\\/g, "/").replace(/\/$/, "");
 }
 
 /**
@@ -63,22 +64,22 @@ async function clearDirectory(dir: string): Promise<void> {
 }
 
 /**
- * Recursively copy a skill directory tree, replacing `!#PLACEHOLDER` tokens in
+ * Recursively copy a skill directory tree, replacing `%PLACEHOLDER%` tokens in
  * `.md` (and `.yaml`/`.yml`) files.
  */
-async function copySkillTree(srcDir: string, destDir: string, packageRoot: string, isRelative: boolean): Promise<void> {
+async function copySkillTree(srcDir: string, destDir: string, placeholders: Record<string, string>): Promise<void> {
   await fs.mkdir(destDir, { recursive: true });
   const entries = await fs.readdir(srcDir, { withFileTypes: true });
   for (const entry of entries) {
     const srcPath = path.join(srcDir, entry.name);
     const destPath = path.join(destDir, entry.name);
     if (entry.isDirectory()) {
-      await copySkillTree(srcPath, destPath, packageRoot, isRelative);
+      await copySkillTree(srcPath, destPath, placeholders);
     } else {
       const ext = path.extname(entry.name).toLowerCase();
       if (ext === ".md" || ext === ".yaml" || ext === ".yml") {
         const raw = await fs.readFile(srcPath, "utf-8");
-        await fs.writeFile(destPath, resolvePlaceholders(raw, packageRoot, isRelative), "utf-8");
+        await fs.writeFile(destPath, resolvePlaceholders(raw, placeholders), "utf-8");
       } else {
         await fs.cp(srcPath, destPath);
       }
@@ -257,6 +258,11 @@ export async function skillsCommand(options: SkillsCommandOptions = {}): Promise
   const inNodeModules = !relFromCwd.startsWith("..") && !path.isAbsolute(relFromCwd);
   const useRelativePaths = scope === "workspace" && inNodeModules;
 
+  // Resolve placeholder values before writing skill files.
+  const placeholders: Record<string, string> = {
+    PACKAGE_ROOT: resolvePackageRoot(packageRoot, useRelativePaths),
+  };
+
   // Copy all skills to each target
   for (const { agent, dir: targetDir } of targets) {
     console.log(`\n[${agent}]`);
@@ -265,7 +271,7 @@ export async function skillsCommand(options: SkillsCommandOptions = {}): Promise
       const dest = path.join(targetDir, skillName);
       console.log(`  Copying "${skillName}"...`);
       await clearDirectory(dest);
-      await copySkillTree(src, dest, packageRoot, useRelativePaths);
+      await copySkillTree(src, dest, placeholders);
     }
   }
 

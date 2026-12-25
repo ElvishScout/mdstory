@@ -7,11 +7,11 @@ description: Write interactive fiction using the MdStory format — Markdown + H
 
 MdStory 用 Markdown 与 Handlebars 写互动小说：标题层级构成 Section 树，每个 Section 的正文是模板，`<script>` 块导出 section module，其中包含 `data`、`onEnter`、`onLeave` 三个 hook 和可选的 `helpers`。
 
-格式规则见 @!#PACKAGE_ROOT/docs/WRITING_GUIDE.md。内置模板位于 @!#PACKAGE_ROOT/templates/，各模板目录下的 README.md 说明该模板的播放行为、额外 Handlebars helper 与模板选项。本技能规定写作流程与检查标准。除非开发 MdStory 本身或编写自定义模板，不阅读 MdStory 源码和模板源码。
+格式规则见 @%PACKAGE_ROOT%/docs/WRITING_GUIDE.md。内置模板位于 @%PACKAGE_ROOT%/templates/，各模板目录下的 README.md 说明该模板的播放行为、额外 Handlebars helper 与模板选项。本技能规定写作流程与检查标准。除非开发 MdStory 本身或编写自定义模板，不阅读 MdStory 源码和模板源码。
 
 ## 流程
 
-1. 阅读格式参考：@!#PACKAGE_ROOT/docs/WRITING_GUIDE.md，以及 @!#PACKAGE_ROOT/examples/compact/ 下的完整示例；针对某个内置模板写作时，阅读 @!#PACKAGE_ROOT/templates/{模板名}/README.md。
+1. 阅读格式参考：@%PACKAGE_ROOT%/docs/WRITING_GUIDE.md，以及 @%PACKAGE_ROOT%/examples/compact/ 下的完整示例；针对某个内置模板写作时，阅读 @%PACKAGE_ROOT%/templates/{模板名}/README.md。
 2. 确认设定：主题、篇幅、分支结构、结局数量。
 3. 设计结构：列出 Section 层级、id、分支点与结局；分文件时确定主入口与 `!include` 关系。
 4. 编写主入口：frontmatter（`title`、`author`、`scope`、`assets`）、根 Section module、`!include`。
@@ -67,8 +67,8 @@ MdStory 用 Markdown 与 Handlebars 写互动小说：标题层级构成 Section
 ## CLI
 
 ```
-node !#PACKAGE_ROOT/dist/cli/index.js overview <story.md> [-i] [-w] [-d <n>]
-node !#PACKAGE_ROOT/dist/cli/index.js play <story.md> [--debug]
+node %PACKAGE_ROOT%/dist/cli/index.js overview <story.md> [-i] [-w] [-d <n>]
+node %PACKAGE_ROOT%/dist/cli/index.js play <story.md> [--debug]
 ```
 
 - `overview` 打印 Section 树：`-i` 在标题后显示显式 id（id 与标题相同时省略），`-w` 显示累计字数（含子 Section），`-d` 限制深度；无标题的 Section 并入最近的有标题祖先显示。终检时用它核对 id、层级与字数分布。
