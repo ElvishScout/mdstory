@@ -8,13 +8,13 @@ import type MarkdownIt from "markdown-it";
 import type {
   DebugInfo,
   Scope,
+  Story,
   StoryDecision,
   StoryDecisionFields,
-  StorySession,
   StorySessionSavedData,
   StoryStep,
 } from "../../index.js";
-import { fromPath } from "../../index.js";
+import { fromPath, StorySession } from "../../index.js";
 import { attachKeypressDecoder } from "../keypress.js";
 import { createMarkdownRenderer } from "../markdown.js";
 import { GameMenu } from "../menu.js";
@@ -139,16 +139,24 @@ function defaultStatePath(storyPath: string): string {
   return path.join(os.tmpdir(), "mdstory-play", `${hash}.json`);
 }
 
-function loadNonInteractiveState(statePath: string): StorySessionSavedData | null {
+function loadNonInteractiveState(story: Story, statePath: string): StorySessionSavedData | null {
   if (!fs.existsSync(statePath)) {
     return null;
   }
+  let parsed: unknown;
   try {
-    return JSON.parse(fs.readFileSync(statePath, "utf-8")) as StorySessionSavedData;
+    parsed = JSON.parse(fs.readFileSync(statePath, "utf-8"));
   } catch (err) {
     const message = err instanceof Error ? err.message : String(err);
     throw new Error(`Cannot read state file ${statePath}: ${message}. Use --reset to start over.`);
   }
+  try {
+    StorySession.fromSaved(story, parsed as StorySessionSavedData);
+  } catch (err) {
+    const message = err instanceof Error ? err.message : String(err);
+    throw new Error(`Invalid state file ${statePath}: ${message} Use --reset to start over.`);
+  }
+  return parsed as StorySessionSavedData;
 }
 
 function saveNonInteractiveState(statePath: string, session: StorySession): void {
@@ -208,13 +216,17 @@ async function presentNonInteractive(
   session: StorySession,
   statePath: string,
   firstResult: IteratorResult<StoryStep, void>,
+  flowOptions: { deleteStateOnEnd: boolean; pendingDecisionArgs?: PlayCommandOptions },
 ): Promise<void> {
   let result = firstResult;
   let printed = false;
+  let pendingDecisionArgs = flowOptions.pendingDecisionArgs;
 
   while (true) {
     if (result.done) {
-      clearNonInteractiveState(statePath);
+      if (flowOptions.deleteStateOnEnd) {
+        clearNonInteractiveState(statePath);
+      }
       if (printed) {
         console.log();
       }
@@ -233,6 +245,12 @@ async function presentNonInteractive(
     }
 
     if (step.inputs.length > 0 || step.navs.length > 0) {
+      if (pendingDecisionArgs) {
+        const decision = buildNonInteractiveDecision(step, pendingDecisionArgs);
+        pendingDecisionArgs = undefined;
+        result = await player.next(decision);
+        continue;
+      }
       printNonInteractiveControls(step);
       saveNonInteractiveState(statePath, session);
       return;
@@ -307,9 +325,10 @@ function buildNonInteractiveDecision(
 }
 
 async function startNonInteractiveGame(
-  story: Awaited<ReturnType<typeof fromPath>>,
+  story: Story,
   statePath: string,
   options: PlayCommandOptions,
+  flowOptions: { deleteStateOnEnd: boolean; applyFirstDecision: boolean },
 ): Promise<void> {
   const session = story.session();
   const player = session.play({
@@ -317,14 +336,18 @@ async function startNonInteractiveGame(
     debug: options.debug ? logDebug : undefined,
   });
   const first = await player.next();
-  await presentNonInteractive(player, session, statePath, first);
+  await presentNonInteractive(player, session, statePath, first, {
+    deleteStateOnEnd: flowOptions.deleteStateOnEnd,
+    pendingDecisionArgs: flowOptions.applyFirstDecision ? options : undefined,
+  });
 }
 
 async function resumeNonInteractiveGame(
-  story: Awaited<ReturnType<typeof fromPath>>,
+  story: Story,
   statePath: string,
   state: StorySessionSavedData,
   options: PlayCommandOptions,
+  deleteStateOnEnd: boolean,
 ): Promise<void> {
   const session = story.session(state);
   const player = session.play({
@@ -333,7 +356,9 @@ async function resumeNonInteractiveGame(
   });
   const first = await player.next();
   if (first.done) {
-    clearNonInteractiveState(statePath);
+    if (deleteStateOnEnd) {
+      clearNonInteractiveState(statePath);
+    }
     console.log("[End of story]");
     return;
   }
@@ -347,30 +372,35 @@ async function resumeNonInteractiveGame(
 
   const decision = buildNonInteractiveDecision(first.value, options);
   const next = await player.next(decision);
-  await presentNonInteractive(player, session, statePath, next);
+  await presentNonInteractive(player, session, statePath, next, { deleteStateOnEnd });
 }
 
 async function playNonInteractive(storyPath: string, options: PlayCommandOptions): Promise<void> {
   const resolvedStoryPath = path.resolve(storyPath);
   const statePath = options.state ? path.resolve(options.state) : defaultStatePath(resolvedStoryPath);
+  const deleteStateOnEnd = options.state === undefined;
 
   if (options.reset) {
     clearNonInteractiveState(statePath);
   }
 
   const story = await fromPath(resolvedStoryPath);
-  const state = options.reset ? null : loadNonInteractiveState(statePath);
+  const state = options.reset ? null : loadNonInteractiveState(story, statePath);
   const hasDecisionArgs =
     options.choice !== undefined || Object.keys(options.inputs ?? {}).length > 0;
 
-  if (!state && hasDecisionArgs) {
-    throw new Error("No saved state; run without --choice/--input to start a new game.");
-  }
-
   if (state) {
-    await resumeNonInteractiveGame(story, statePath, state, options);
+    await resumeNonInteractiveGame(story, statePath, state, options, deleteStateOnEnd);
   } else {
-    await startNonInteractiveGame(story, statePath, options);
+    if (hasDecisionArgs && !options.reset) {
+      throw new Error(
+        "No saved state; run without --choice/--input to start a new game, or pass --reset to start over with these decisions.",
+      );
+    }
+    await startNonInteractiveGame(story, statePath, options, {
+      deleteStateOnEnd,
+      applyFirstDecision: options.reset === true && hasDecisionArgs,
+    });
   }
 }
 
@@ -401,7 +431,10 @@ export async function playCommand(storyPath: string, options: PlayCommandOptions
       return session!.save();
     },
     load(data) {
-      savedData = data;
+      // Validate the parsed save before committing it; construction throws on
+      // malformed data or a section that does not exist in this story.
+      StorySession.fromSaved(story, data as StorySessionSavedData);
+      savedData = data as StorySessionSavedData;
     },
   });
 

@@ -32,8 +32,8 @@ function toChoices(items: MenuItem[]): { name: string; value: string }[] {
 export interface GameMenuActions {
   /** Returns the active session's wrapped save data. */
   save(): StorySessionSavedData | Promise<StorySessionSavedData>;
-  /** Prepares a replacement session from loaded save data. */
-  load(data: StorySessionSavedData): void | Promise<void>;
+  /** Validates and prepares a replacement session from loaded save data. */
+  load(data: unknown): void | Promise<void>;
 }
 
 /**
@@ -183,38 +183,46 @@ export class GameMenu {
   // ── private helpers ──────────────────────────────────────────────
 
   private async doSave(): Promise<boolean | null> {
-    const path = await this.cancellable((signal) =>
+    const targetPath = await this.cancellable((signal) =>
       input({ message: "Save to (Esc to cancel):", default: "save.json" }, { signal }),
     );
-    if (!path) {
+    if (!targetPath) {
       return null;
     }
-    const data = await this.actions.save();
-    fs.writeFileSync(path, JSON.stringify(data, null, 2), "utf-8");
-    console.log("Progress saved.");
-    return false;
+    try {
+      const data = await this.actions.save();
+      fs.writeFileSync(targetPath, JSON.stringify(data, null, 2), "utf-8");
+      console.log("Progress saved.");
+      return false;
+    } catch (err) {
+      console.log(`Failed to save: ${err instanceof Error ? err.message : String(err)}`);
+      return null;
+    }
   }
 
   private async doLoad(): Promise<boolean | null> {
-    const path = await this.cancellable((signal) =>
+    const targetPath = await this.cancellable((signal) =>
       input({ message: "Load from (Esc to cancel):", default: "save.json" }, { signal }),
     );
-    if (!path) {
+    if (!targetPath) {
       return null;
     }
-    if (!fs.existsSync(path)) {
+    if (!fs.existsSync(targetPath)) {
       console.log("No save file found.");
-      return false;
+      return null;
     }
     try {
-      const raw = fs.readFileSync(path, "utf-8");
-      const data = JSON.parse(raw);
+      const raw = fs.readFileSync(targetPath, "utf-8");
+      const data: unknown = JSON.parse(raw);
+      if (typeof data !== "object" || data === null || Array.isArray(data)) {
+        throw new Error("save file must contain a JSON object");
+      }
       await this.actions.load(data);
       console.log("Progress loaded.");
       return true;
-    } catch {
-      console.log("Failed to load save.");
-      return false;
+    } catch (err) {
+      console.log(`Failed to load save: ${err instanceof Error ? err.message : String(err)}`);
+      return null;
     }
   }
 }

@@ -176,6 +176,63 @@ end text`);
     });
   });
 
+  it("restores its stage state from a saved session", async () => {
+    const story = await makeStory(`\
+{{#preset "day"}}
+{{background dawn}}
+{{/preset}}
+
+# Scene {#scene}
+
+{{stage use="day"}}
+
+scene text
+
+{{#nav "scene.child"}}next{{/nav}}
+
+## Child {#child}
+
+child text
+
+{{#nav null}}end{{/nav}}
+`);
+    const session1 = story.session();
+    const stage1 = new StageManager(session1);
+    const gen1 = session1.play({
+      adapter: "html",
+      helpers: customHelpers,
+      env: { stageManager: stage1 },
+    });
+    await gen1.next(); // root
+    const scene = await gen1.next({ type: "continue" });
+    expect(scene.done).toBe(false);
+    expect(stage1.snapshot().background?.asset?.url).toContain("dawn.png");
+    const saved = session1.save();
+    await gen1.return();
+
+    const session2 = story.session(saved);
+    const stage2 = new StageManager(session2);
+    const gen2 = session2.play({
+      adapter: "html",
+      helpers: customHelpers,
+      env: { stageManager: stage2 },
+    });
+    const restored = await gen2.next();
+    expect(restored.done).toBe(false);
+    if (!restored.done) {
+      expect(restored.value.text).toContain("scene text");
+    }
+    expect(stage2.snapshot().background?.asset?.url).toContain("dawn.png");
+
+    const child = await gen2.next({ type: "continue", data: { target: "scene.child" } });
+    expect(child.done).toBe(false);
+    if (!child.done) {
+      expect(child.value.text).toContain("child text");
+    }
+    expect(stage2.snapshot().background?.asset?.url).toContain("dawn.png");
+    await gen2.return();
+  });
+
   it("rejects dangerous preset names without polluting Object.prototype", async () => {
     const story = await makeStory("");
     const manager = new StageManager(story.session());

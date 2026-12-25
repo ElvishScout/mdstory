@@ -13,6 +13,12 @@ async function makeStory(src: string) {
   return fromCompiled(compileStory(await parseStorySource(src, { base: "/test/story.md" })));
 }
 
+async function makeHtmlStory(src: string) {
+  return fromCompiled(
+    compileStory(await parseStorySource(src, { base: "/test/story.md" }), { format: "html" }),
+  );
+}
+
 const SCRIPT = "<script>\nexport default {};\n</script>";
 const SCOPE_SCRIPT = `<script>
 export default {
@@ -30,6 +36,20 @@ export default {
 </script>`;
 
 const OPTIONS = { adapter: "markdown" } as const;
+const HTML_OPTIONS = { adapter: "html" } as const;
+
+const RENDER_SET_STORY = `\
+---
+scope:
+  count: 0
+---
+
+{{set count=(eval "count + 1")}}
+
+Count is {{count}}.
+
+{{#nav null}}End{{/nav}}
+`;
 
 describe("StorySession play generator", () => {
   it("yields the rendered root section first", async () => {
@@ -411,6 +431,204 @@ Some content.
 
     // Suspended at a yield: the saved position matches the section on screen.
     expect(session.save().currentPath).toBe("Start");
+  });
+
+  it("saves the pre-render scope snapshot while suspended without touching live state", async () => {
+    const story = await makeStory(RENDER_SET_STORY);
+    const session = story.session();
+
+    const gen = session.play(OPTIONS);
+    const first = await gen.next();
+    expect(first.done).toBe(false);
+    if (!first.done) {
+      expect(first.value.text).toContain("Count is 1.");
+    }
+    expect(session.data.scopes[""].count).toBe(1);
+    expect(session.save().scopes[""].count).toBe(0);
+    // Saving must not roll the live session back.
+    expect(session.data.scopes[""].count).toBe(1);
+    await gen.return();
+    // Stopping at the decision point keeps the checkpoint available.
+    const stopped = session.save();
+    expect(stopped.scopes[""].count).toBe(0);
+    expect(stopped.currentPath).toBe("");
+  });
+
+  it("saves the previous checkpoint while a transition is in flight", async () => {
+    const story = await makeStory(`\
+# Start {#start}
+
+Start text.
+
+{{#nav "next"}}Next{{/nav}}
+
+# Next {#next}
+<script>
+export default {
+  async onEnter() {
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    this.loaded = true;
+  },
+};
+</script>
+
+Next text.
+
+{{#nav null}}End{{/nav}}
+`);
+    const session = story.session();
+    const gen = session.play(OPTIONS);
+    await gen.next(); // root
+    const start = await gen.next({ type: "continue" }); // Start
+    expect(start.done).toBe(false);
+
+    const pending = gen.next({ type: "continue", data: { target: "next" } });
+    const mid = session.save();
+    expect(mid.currentPath).toBe("start");
+
+    const next = await pending;
+    expect(next.done).toBe(false);
+    const after = session.save();
+    expect(after.currentPath).toBe("next");
+    await gen.return();
+  });
+
+  it("keeps the previous checkpoint when a decision throws", async () => {
+    const story = await makeStory(`\
+---
+scope:
+  count: 0
+---
+
+# Start {#start}
+
+{{set count=(eval "count + 1")}}
+
+Start {{count}}.
+
+{{#nav "missing"}}Go{{/nav}}
+`);
+    const session = story.session();
+    const gen = session.play(OPTIONS);
+    await gen.next(); // root
+    const start = await gen.next({ type: "continue" });
+    expect(start.done).toBe(false);
+
+    await expect(gen.next({ type: "continue", data: { target: "missing" } })).rejects.toThrow(
+      /Target not found: missing/,
+    );
+
+    const saved = session.save();
+    expect(saved.currentPath).toBe("start");
+    expect(saved.scopes[""].count).toBe(0);
+  });
+
+  it("renders a restored section once instead of repeating its render-time writes", async () => {
+    const story = await makeStory(RENDER_SET_STORY);
+    const session1 = story.session();
+    const gen1 = session1.play(OPTIONS);
+    await gen1.next();
+    const saved = session1.save();
+    await gen1.return();
+
+    const session2 = story.session(saved);
+    const gen2 = session2.play(OPTIONS);
+    const restored = await gen2.next();
+    expect(restored.done).toBe(false);
+    if (!restored.done) {
+      expect(restored.value.text).toContain("Count is 1.");
+      expect(restored.value.text).not.toContain("Count is 2.");
+    }
+    expect(session2.data.scopes[""].count).toBe(1);
+    // Suspended again: saving keeps the same pre-render snapshot.
+    expect(session2.save().scopes[""].count).toBe(0);
+    await gen2.return();
+  });
+
+  it("loads a markdown save in an HTML story without repeating render-time writes", async () => {
+    const markdownStory = await makeStory(RENDER_SET_STORY);
+    const session1 = markdownStory.session();
+    const gen1 = session1.play(OPTIONS);
+    await gen1.next();
+    const saved = session1.save();
+    await gen1.return();
+
+    const htmlStory = await makeHtmlStory(RENDER_SET_STORY);
+    const session2 = htmlStory.session(saved);
+    const gen2 = session2.play(HTML_OPTIONS);
+    const restored = await gen2.next();
+    expect(restored.done).toBe(false);
+    if (!restored.done) {
+      expect(restored.value.text).toContain("Count is 1");
+      expect(restored.value.text).not.toContain("Count is 2");
+    }
+    expect(session2.data.scopes[""].count).toBe(1);
+    await gen2.return();
+  });
+
+  it("constructor clones input data without mutating or sharing it", async () => {
+    const story = await makeStory("# Start\n\nContent.");
+    const data = {
+      scopes: {
+        "": { nested: { count: 1 } },
+        Start: {},
+      },
+      currentPath: "Start",
+    };
+
+    const session = new StorySession(story, data);
+    session.data.scopes[""].nested.count = 2;
+    session.data.scopes.Start.added = true;
+
+    expect(data.scopes[""].nested.count).toBe(1);
+    expect(data.scopes.Start).toEqual({});
+  });
+
+  it("constructor restores saved data including wrapped special values", async () => {
+    const story = await makeStory(`\
+# Start
+<script>
+export default {
+  data() {
+    return { when: new Date("2024-01-01T00:00:00.000Z") };
+  },
+};
+</script>
+
+Content.
+`);
+    const session1 = story.session();
+    const gen1 = session1.play(OPTIONS);
+    await gen1.next(); // root
+    await gen1.next({ type: "continue" }); // Start
+    const saved = session1.save();
+    await gen1.return();
+
+    const session2 = new StorySession(story, saved);
+    expect(session2.data.scopes.Start.when).toBeInstanceOf(Date);
+    expect((session2.data.scopes.Start.when as Date).toISOString()).toBe("2024-01-01T00:00:00.000Z");
+  });
+
+  it("rejects malformed saved data and missing sections or layers", async () => {
+    const story = await makeStory("# Start {#start}\n\nContent.");
+
+    expect(() => StorySession.fromSaved(story, null as never)).toThrow(/must be an object/);
+    expect(() => StorySession.fromSaved(story, [] as never)).toThrow(/must be an object/);
+    expect(() =>
+      StorySession.fromSaved(story, { scopes: { "": [] }, currentPath: null } as never),
+    ).toThrow(/scope layer/);
+    expect(() =>
+      StorySession.fromSaved(story, { scopes: { "": {} }, currentPath: "Missing" } as never),
+    ).toThrow(/Saved section not found: Missing/);
+    expect(() =>
+      StorySession.fromSaved(story, { scopes: { "": {} }, currentPath: "start" } as never),
+    ).toThrow(/Saved scope layer missing for section: start/);
+  });
+
+  it("accepts saved data with only scopes and currentPath", async () => {
+    const story = await makeStory("# Start {#start}\n\nContent.");
+    const saved = { scopes: { "": {}, start: {} }, currentPath: "start" };
+    expect(() => story.session(saved as never)).not.toThrow();
   });
 
   it("filters reserved scope-layer names when restoring session data", async () => {

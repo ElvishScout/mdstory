@@ -18,7 +18,7 @@ export interface StorySessionData {
 
 /**
  * Serialized session data as returned by {@link StorySession.save}.
- * Safe to pass to `JSON.stringify` and to `Story.session()` / `StorySession`.
+ * Pass it to `Story.session()` or `StorySession.fromSaved()` to restore a session.
  */
 export interface StorySessionSavedData extends StorySessionData {
   scopes: Record<string, Record<string, JsonValue>>;
@@ -112,6 +112,43 @@ function parseFormData(formData: FormData, { inputs }: Pick<RenderResult, "input
 }
 
 const hasOwn = (obj: object, key: PropertyKey): boolean => Object.prototype.hasOwnProperty.call(obj, key);
+
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === "object" && value !== null && !Array.isArray(value);
+}
+
+function validateSessionDataShape(data: unknown, label: string): asserts data is StorySessionData {
+  if (!isRecord(data)) {
+    throw new TypeError(`${label} must be an object.`);
+  }
+  if (!(data.currentPath === null || typeof data.currentPath === "string")) {
+    throw new TypeError(`${label} currentPath must be a string or null.`);
+  }
+  if (!isRecord(data.scopes)) {
+    throw new TypeError(`${label} scopes must be an object.`);
+  }
+  for (const [key, layer] of Object.entries(data.scopes)) {
+    if (!isRecord(layer)) {
+      throw new TypeError(`${label} scope layer "${key}" must be an object.`);
+    }
+  }
+}
+
+function validateCurrentPath(story: Story, currentPath: string | null, scopes: Record<string, Scope>): void {
+  if (currentPath === null || currentPath === "") {
+    return;
+  }
+  const path = keyToPath(currentPath);
+  if (!story.root.walk(path)) {
+    throw new Error(`Saved section not found: ${currentPath}`);
+  }
+  for (let depth = 1; depth <= path.length; depth++) {
+    const key = pathToKey(path.slice(0, depth));
+    if (!hasOwn(scopes, key)) {
+      throw new Error(`Saved scope layer missing for section: ${key}`);
+    }
+  }
+}
 
 /** Length of the longest common prefix between two string arrays. */
 function commonPrefixLength(a: string[], b: string[]): number {
@@ -424,34 +461,67 @@ export class StorySession {
   env: Env;
   /** Whether a play generator is currently live on this session. */
   private playing: boolean;
+  /**
+   * The last coherent decision point: scope layers before the section on screen
+   * rendered, plus its path. Retained while the play loop advances or stops, so
+   * `save()` during an in-flight `next()` or after `return()` saves this
+   * checkpoint instead of a partially transitioned state.
+   */
+  private snapshot: StorySessionData | null;
 
+  /**
+   * Creates a session from `data` (live session state or previously saved
+   * data). The input is deep-cloned and validated; passing saved data restores
+   * it like {@link StorySession.fromSaved} does.
+   */
   constructor(story: Story, data?: StorySessionData) {
     this.story = story;
     this.env = {};
     this.playing = false;
-    this.data = data ?? { scopes: {}, currentPath: null };
-    if (data) {
-      // Drop malformed reserved layer names instead of treating them as prototype keys.
+    this.snapshot = null;
+
+    if (data !== undefined) {
+      validateSessionDataShape(data, "Session data");
+      const cloned = unwrap(wrap(data)) as StorySessionData;
       const scopes: Record<string, Scope> = {};
-      for (const [key, layer] of Object.entries(data.scopes)) {
+      // Drop malformed reserved layer names instead of treating them as prototype keys.
+      for (const [key, layer] of Object.entries(cloned.scopes)) {
         if (!isDangerousKey(key)) {
           scopes[key] = layer;
         }
       }
-      this.data.scopes = scopes;
+      this.data = { scopes, currentPath: cloned.currentPath };
+      this.data.scopes[""] ??= {};
+      validateCurrentPath(story, this.data.currentPath, this.data.scopes);
+    } else {
+      this.data = { scopes: {}, currentPath: null };
+      // Invariant: the root layer always exists, so a {@link LayeredScopeView} is never
+      // empty and hook writes can never be dropped. A fresh session seeds it with
+      // a deep copy of the story metadata, so nested objects and arrays are never
+      // shared between sessions or with the story itself.
+      this.data.scopes[""] = structuredClone(story.metadata.scope ?? {});
     }
-
-    // Invariant: the root layer always exists, so a {@link LayeredScopeView} is never
-    // empty and hook writes can never be dropped. A fresh session seeds it with
-    // a deep copy of the story metadata, so nested objects and arrays are never
-    // shared between sessions or with the story itself; a restored one keeps
-    // the saved layer.
-    this.data.scopes[""] ??= data ? {} : structuredClone(story.metadata.scope ?? {});
   }
 
   /** Creates a session restored from previously {@link StorySession.save saved} data. */
   static fromSaved(story: Story, savedData: StorySessionSavedData): StorySession {
-    return new StorySession(story, unwrap(structuredClone(savedData)));
+    validateSessionDataShape(savedData, "Saved data");
+    return new StorySession(story, savedData);
+  }
+
+  /** Deep-clones the scope layers visible along `path` before its template renders. */
+  private snapshotScopesAlong(path: string[]): Record<string, Scope> {
+    const snapshot: Record<string, Scope> = {};
+    const keys = [""];
+    for (let depth = 1; depth <= path.length; depth++) {
+      keys.push(pathToKey(path.slice(0, depth)));
+    }
+    for (const key of keys) {
+      if (hasOwn(this.data.scopes, key)) {
+        snapshot[key] = unwrap(wrap(this.data.scopes[key])) as Scope;
+      }
+    }
+    return snapshot;
   }
 
   /** Builds the layered scope view for `path`: the root layer, then every existing section layer below it. */
@@ -676,6 +746,7 @@ export class StorySession {
         const view = resumePath !== null ? this.layeredScope(nextPath) : await this.initSection(nextPath);
         resumePath = null;
 
+        const snapshotScopes = this.snapshotScopesAlong(nextPath);
         const renderResult = this.renderSection(view, options);
         if (!renderResult) {
           currentPath = nextPath;
@@ -683,6 +754,10 @@ export class StorySession {
           continue;
         }
 
+        // Commit the checkpoint once this section has rendered. It stays in
+        // place until the next section renders, so `save()` during transitions
+        // or after stopping returns this coherent decision point.
+        this.snapshot = { scopes: snapshotScopes, currentPath: pathToKey(nextPath) };
         const decision = yield { ...renderResult, path: view.path };
         if (decision === undefined || decision === null) {
           throw new TypeError("play(): next() requires a StoryDecision once the story has been rendered.");
@@ -690,6 +765,8 @@ export class StorySession {
         targetPath = this.ingestDecision(decision, renderResult, view); // null → story end
         currentPath = nextPath;
       }
+      // The story ended normally: save() falls back to the final live state.
+      this.snapshot = null;
     } finally {
       // The loop is over: hooks must not keep reaching the host environment.
       this.env = {};
@@ -728,11 +805,23 @@ export class StorySession {
    * The returned value can be passed directly to `JSON.stringify` and later
    * restored via `Story.session(savedData)` or the `StorySession` constructor.
    *
-   * A session is coherent while its play generator is suspended at a yield, so
-   * saving between two `next()` calls always captures a consistent position and
-   * scope. Saving while a `next()` is in flight returns the state as it is.
+   * The saved scopes are the snapshot taken just before the section on screen
+   * rendered: restoring re-renders that section once, so render-time writes
+   * such as `{{set}}` are not applied twice. Saving while a `next()` is in
+   * flight returns the previous completed checkpoint, not the intermediate
+   * transition state.
    */
   save(): StorySessionSavedData {
+    // Once a section has rendered, save the scopes from before its template
+    // rendered: restoring re-renders it once from there, so render-time {{set}}
+    // writes are not applied twice. The live session keeps its post-render
+    // state, and the checkpoint stays available while advancing or stopped.
+    if (this.snapshot !== null) {
+      return wrap({
+        scopes: { ...this.data.scopes, ...this.snapshot.scopes },
+        currentPath: this.snapshot.currentPath,
+      });
+    }
     // `wrap` rebuilds every plain object and array and copies anything it does
     // not recognize, so the result never aliases the live session state — a
     // second deep copy would only walk the same tree again.

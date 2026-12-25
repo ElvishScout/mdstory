@@ -1,4 +1,4 @@
----
+﻿---
 name: mdstory-write
 description: Write interactive fiction using the MdStory format — Markdown + Handlebars with branching narratives, variables, and section modules. Covers Section-based structure, nesting, navigation, inputs, hooks, includes, and best practices.
 ---
@@ -73,6 +73,6 @@ node %PACKAGE_ROOT%/dist/cli/index.js play <story.md> --non-interactive [--choic
 ```
 
 - `overview` 打印 Section 树：`-i` 在标题后显示显式 id（id 与标题相同时省略），`-w` 显示累计字数（含子 Section），`-d` 限制深度；无标题的 Section 并入最近的有标题祖先显示。终检时用它核对 id、层级与字数分布。
-- `play` 在终端试玩。`--non-interactive` 供 agent 分步游玩：首次调用输出当前 Section，出现选项时用 `--choice <序号>`（从 1 开始）选择，出现输入项时用 `--input <name=value>` 提交（可重复，未提交字段使用默认值）；不带决策参数再次调用会重印当前 Section。进度默认保存在系统临时目录，`--state <file>` 指定状态文件，`--reset` 重新开始；故事结束后状态自动清除。
+- `play` 在终端试玩。`--non-interactive` 供 agent 分步游玩：首次调用输出当前 Section，出现选项时用 `--choice <序号>`（从 1 开始）选择，出现输入项时用 `--input <name=value>` 提交（可重复，未提交字段使用默认值）；不带决策参数再次调用会重印当前 Section。进度默认保存在系统临时目录，`--state <file>` 指定状态文件，`--reset` 重新开始。
 - 两种模式都支持 `--debug`：每次渲染前把当前路径与合并后的 scope 以块状格式打印到 stderr，用来核对变量。
 - 命令因环境问题无法执行时跳过该项，改用人工核对。
