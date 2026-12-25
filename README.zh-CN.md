@@ -81,6 +81,9 @@ mdstory play my-story.md
 # 可选参数：--debug
 mdstory play my-story.md --debug
 
+# 非交互式分步游玩（供 agent 使用）；支持 --choice、--input、--state、--reset
+mdstory play my-story.md --non-interactive --choice 2 --input name=旅人
+
 # 生成独立 HTML 文件并在浏览器中打开
 mdstory build my-story.md
 

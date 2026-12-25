@@ -18,9 +18,35 @@ program
   .description("Play a story interactively in the terminal")
   .argument("<story>", "Path to the story .md file")
   .option("--debug", "Print the path and scope of every section to stderr")
+  .option("-n, --non-interactive", "Play step by step without an interactive terminal")
+  .option("--state <file>", "State file for --non-interactive play")
+  .option(
+    "--choice <n>",
+    "Choose the nth option in --non-interactive play (1-based)",
+    (v: string) => Number(v),
+  )
+  .option(
+    "--input <name=value>",
+    "Submit an input in --non-interactive play (repeatable)",
+    (v: string, prev: Record<string, string>) => {
+      const eq = v.indexOf("=");
+      if (eq <= 0) {
+        throw new Error(`Invalid input format "${v}". Expected name=value.`);
+      }
+      return { ...(prev ?? {}), [v.slice(0, eq)]: v.slice(eq + 1) };
+    },
+  )
+  .option("--reset", "Discard saved state and start over (--non-interactive)")
   .action(async (storyPath, options) => {
     try {
-      await playCommand(storyPath, { debug: options.debug ?? false });
+      await playCommand(storyPath, {
+        debug: options.debug ?? false,
+        nonInteractive: options.nonInteractive ?? false,
+        state: options.state,
+        choice: options.choice,
+        inputs: options.input,
+        reset: options.reset ?? false,
+      });
     } catch (err) {
       if (err instanceof Error && err.name === "ExitPromptError") {
         process.exit(0);

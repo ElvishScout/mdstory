@@ -1,3 +1,7 @@
+import crypto from "node:crypto";
+import fs from "node:fs";
+import os from "node:os";
+import path from "node:path";
 import readline from "node:readline";
 import { input, confirm as confirmPrompt, number, select } from "@inquirer/prompts";
 import type MarkdownIt from "markdown-it";
@@ -17,6 +21,16 @@ import { GameMenu } from "../menu.js";
 
 export interface PlayCommandOptions {
   debug?: boolean;
+  /** Drive play step by step without an interactive terminal. */
+  nonInteractive?: boolean;
+  /** State file for non-interactive play. */
+  state?: string;
+  /** 1-based navigation choice for non-interactive play. */
+  choice?: number;
+  /** Input values for non-interactive play, keyed by variable name. */
+  inputs?: Record<string, string>;
+  /** Discard any saved non-interactive state and start over. */
+  reset?: boolean;
 }
 
 /**
@@ -100,7 +114,280 @@ function createPrompt(md: MarkdownIt): (props: StoryStep) => Promise<StoryDecisi
   };
 }
 
+// ---------------------------------------------------------------------------
+// Non-interactive play (for agents)
+// ---------------------------------------------------------------------------
+
+/** Plain Markdown adapter: no ANSI styling or HTML control wrappers. */
+const plainMarkdownAdapter = {
+  format: "markdown" as const,
+  controls: {
+    input({ name }: { name: string }) {
+      return `[> ${name}]`;
+    },
+    nav({ text }: { text: string }) {
+      return `[@ ${text}]`;
+    },
+    linebreak(count: number) {
+      return "\n".repeat(count);
+    },
+  },
+};
+
+function defaultStatePath(storyPath: string): string {
+  const hash = crypto.createHash("sha256").update(path.resolve(storyPath)).digest("hex").slice(0, 16);
+  return path.join(os.tmpdir(), "mdstory-play", `${hash}.json`);
+}
+
+function loadNonInteractiveState(statePath: string): StorySessionSavedData | null {
+  if (!fs.existsSync(statePath)) {
+    return null;
+  }
+  try {
+    return JSON.parse(fs.readFileSync(statePath, "utf-8")) as StorySessionSavedData;
+  } catch (err) {
+    const message = err instanceof Error ? err.message : String(err);
+    throw new Error(`Cannot read state file ${statePath}: ${message}. Use --reset to start over.`);
+  }
+}
+
+function saveNonInteractiveState(statePath: string, session: StorySession): void {
+  fs.mkdirSync(path.dirname(statePath), { recursive: true });
+  fs.writeFileSync(statePath, JSON.stringify(session.save(), null, 2), "utf-8");
+}
+
+function clearNonInteractiveState(statePath: string): void {
+  fs.rmSync(statePath, { force: true });
+}
+
+function describeValue(value: unknown): string {
+  try {
+    const text = JSON.stringify(value);
+    return text === undefined ? String(value) : text;
+  } catch {
+    return String(value);
+  }
+}
+
+function printNonInteractiveControls(step: Pick<StoryStep, "inputs" | "navs">): void {
+  if (step.inputs.length > 0) {
+    console.log("\nInputs:");
+    for (const field of step.inputs) {
+      console.log(`  ${field.name} (${field.type}, default ${describeValue(field.value)})`);
+    }
+  }
+  if (step.navs.length > 0) {
+    console.log("\nChoices:");
+    for (let i = 0; i < step.navs.length; i++) {
+      console.log(`  ${i + 1}. ${step.navs[i].text}`);
+    }
+  }
+
+  const hints = [];
+  if (step.inputs.length > 0) {
+    hints.push("--input <name=value>");
+  }
+  if (step.navs.length > 0) {
+    hints.push("--choice <n>");
+  }
+  if (hints.length > 0) {
+    console.log(`\nContinue with ${hints.join(" / ")}.`);
+  }
+}
+
+function printNonInteractiveStep(step: StoryStep): void {
+  const text = step.text.trim();
+  if (text) {
+    console.log(text);
+  }
+  printNonInteractiveControls(step);
+}
+
+async function presentNonInteractive(
+  player: AsyncGenerator<StoryStep, void, StoryDecision>,
+  session: StorySession,
+  statePath: string,
+  firstResult: IteratorResult<StoryStep, void>,
+): Promise<void> {
+  let result = firstResult;
+  let printed = false;
+
+  while (true) {
+    if (result.done) {
+      clearNonInteractiveState(statePath);
+      if (printed) {
+        console.log();
+      }
+      console.log("[End of story]");
+      return;
+    }
+
+    const step = result.value;
+    const text = step.text.trim();
+    if (printed && text) {
+      console.log();
+    }
+    if (text) {
+      console.log(text);
+      printed = true;
+    }
+
+    if (step.inputs.length > 0 || step.navs.length > 0) {
+      printNonInteractiveControls(step);
+      saveNonInteractiveState(statePath, session);
+      return;
+    }
+
+    result = await player.next({ type: "continue", data: { target: undefined, inputs: {} } });
+  }
+}
+
+function parseNonInteractiveInput(field: StoryStep["inputs"][number], raw: string): unknown {
+  if (field.type === "number") {
+    if (raw.trim() === "") {
+      return null;
+    }
+    const value = Number(raw);
+    if (Number.isNaN(value)) {
+      throw new Error(`Input "${field.name}" expects a number, got: ${raw}`);
+    }
+    return value;
+  }
+  if (field.type === "boolean") {
+    const value = raw.trim().toLowerCase();
+    if (["true", "1", "yes", "on"].includes(value)) {
+      return true;
+    }
+    if (["false", "0", "no", "off"].includes(value)) {
+      return false;
+    }
+    throw new Error(`Input "${field.name}" expects true or false, got: ${raw}`);
+  }
+  return raw;
+}
+
+function buildNonInteractiveDecision(
+  step: Pick<StoryStep, "inputs" | "navs">,
+  options: PlayCommandOptions,
+): StoryDecision {
+  const fields = step.inputs;
+  const navs = step.navs;
+  const supplied = options.inputs ?? {};
+  const fieldByName = new Map(fields.map((field) => [field.name, field]));
+
+  for (const name of Object.keys(supplied)) {
+    if (!fieldByName.has(name)) {
+      const available = fields.map((field) => field.name).join(", ") || "none";
+      throw new Error(`Current section has no input named "${name}" (available: ${available}).`);
+    }
+  }
+
+  const inputs: Scope = {};
+  for (const field of fields) {
+    inputs[field.name] =
+      Object.prototype.hasOwnProperty.call(supplied, field.name)
+        ? parseNonInteractiveInput(field, supplied[field.name])
+        : field.value;
+  }
+
+  let target: string | null | undefined;
+  if (navs.length > 0) {
+    if (options.choice === undefined) {
+      throw new Error(`Current section has ${navs.length} options; pass --choice <1-${navs.length}>.`);
+    }
+    if (!Number.isInteger(options.choice) || options.choice < 1 || options.choice > navs.length) {
+      throw new Error(`--choice is out of range; available: 1-${navs.length}.`);
+    }
+    target = navs[options.choice - 1].target;
+  } else if (options.choice !== undefined) {
+    throw new Error("Current section has no options; --choice is not needed.");
+  }
+
+  return { type: "continue", data: { target, inputs } };
+}
+
+async function startNonInteractiveGame(
+  story: Awaited<ReturnType<typeof fromPath>>,
+  statePath: string,
+  options: PlayCommandOptions,
+): Promise<void> {
+  const session = story.session();
+  const player = session.play({
+    adapter: plainMarkdownAdapter,
+    debug: options.debug ? logDebug : undefined,
+  });
+  const first = await player.next();
+  await presentNonInteractive(player, session, statePath, first);
+}
+
+async function resumeNonInteractiveGame(
+  story: Awaited<ReturnType<typeof fromPath>>,
+  statePath: string,
+  state: StorySessionSavedData,
+  options: PlayCommandOptions,
+): Promise<void> {
+  const session = story.session(state);
+  const player = session.play({
+    adapter: plainMarkdownAdapter,
+    debug: options.debug ? logDebug : undefined,
+  });
+  const first = await player.next();
+  if (first.done) {
+    clearNonInteractiveState(statePath);
+    console.log("[End of story]");
+    return;
+  }
+
+  const hasDecisionArgs =
+    options.choice !== undefined || Object.keys(options.inputs ?? {}).length > 0;
+  if (!hasDecisionArgs) {
+    printNonInteractiveStep(first.value);
+    return;
+  }
+
+  const decision = buildNonInteractiveDecision(first.value, options);
+  const next = await player.next(decision);
+  await presentNonInteractive(player, session, statePath, next);
+}
+
+async function playNonInteractive(storyPath: string, options: PlayCommandOptions): Promise<void> {
+  const resolvedStoryPath = path.resolve(storyPath);
+  const statePath = options.state ? path.resolve(options.state) : defaultStatePath(resolvedStoryPath);
+
+  if (options.reset) {
+    clearNonInteractiveState(statePath);
+  }
+
+  const story = await fromPath(resolvedStoryPath);
+  const state = options.reset ? null : loadNonInteractiveState(statePath);
+  const hasDecisionArgs =
+    options.choice !== undefined || Object.keys(options.inputs ?? {}).length > 0;
+
+  if (!state && hasDecisionArgs) {
+    throw new Error("No saved state; run without --choice/--input to start a new game.");
+  }
+
+  if (state) {
+    await resumeNonInteractiveGame(story, statePath, state, options);
+  } else {
+    await startNonInteractiveGame(story, statePath, options);
+  }
+}
+
 export async function playCommand(storyPath: string, options: PlayCommandOptions): Promise<void> {
+  if (options.nonInteractive) {
+    await playNonInteractive(storyPath, options);
+    return;
+  }
+  if (
+    options.state !== undefined ||
+    options.choice !== undefined ||
+    options.inputs !== undefined ||
+    options.reset
+  ) {
+    throw new Error("--state, --choice, --input and --reset require --non-interactive.");
+  }
+
   const story = await fromPath(storyPath);
   const md = createMarkdownRenderer();
 

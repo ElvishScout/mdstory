@@ -81,6 +81,9 @@ mdstory play my-story.md
 # Options: --debug
 mdstory play my-story.md --debug
 
+# Step-by-step non-interactive play for agents; options: --choice, --input, --state, --reset
+mdstory play my-story.md --non-interactive --choice 2 --input name=Traveler
+
 # Build a standalone HTML file and open it in the browser
 mdstory build my-story.md
 
