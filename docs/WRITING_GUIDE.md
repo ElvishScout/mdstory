@@ -160,7 +160,7 @@ Every other Section's layer is cleared each time the Section is entered, before 
 
 ### 3.3 Serialization
 
-Saving a session stores the scope layers and the current position. Layer values are serialized to JSON: `Date`, `Map`, `Set`, `RegExp`, `BigInt`, `URL`, `undefined` and non-finite numbers are restored on load. Functions and symbols cannot be saved: JSON serialization drops them, so the saved session does not preserve them.
+Saving a session stores the scope layers and the current position. Layer values are serialized to JSON: `Date`, `Map`, `Set`, `RegExp`, `BigInt`, `URL`, `undefined` and non-finite numbers are restored on load. Functions are stored by their source text (`toString()`) and restored with `new Function()`: closures, bound or native functions, and outer-scope references are not preserved. Symbols cannot be saved: JSON serialization drops them, so the saved session does not preserve them.
 
 While a play loop is suspended waiting for a decision, `save()` stores the scope layers from before the current Section's template rendered. Loading re-renders that Section once from those layers, so render-time writes such as `{{set}}` are not applied twice. The live session keeps its post-render state.
 

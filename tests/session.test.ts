@@ -584,7 +584,7 @@ Start {{count}}.
     expect(data.scopes.Start).toEqual({});
   });
 
-  it("constructor restores saved data including wrapped special values", async () => {
+  it("fromSaved restores wrapped special values", async () => {
     const story = await makeStory(`\
 # Start
 <script>
@@ -604,9 +604,21 @@ Content.
     const saved = session1.save();
     await gen1.return();
 
-    const session2 = new StorySession(story, saved);
+    const session2 = StorySession.fromSaved(story, saved);
     expect(session2.data.scopes.Start.when).toBeInstanceOf(Date);
     expect((session2.data.scopes.Start.when as Date).toISOString()).toBe("2024-01-01T00:00:00.000Z");
+  });
+
+  it("constructor clones live data including special values", async () => {
+    const story = await makeStory("# Start\n\nContent.");
+    const when = new Date("2024-01-01T00:00:00.000Z");
+    const session = new StorySession(story, {
+      scopes: { "": { when } },
+      currentPath: null,
+    });
+    expect(session.data.scopes[""].when).toBeInstanceOf(Date);
+    expect(session.data.scopes[""].when).not.toBe(when);
+    expect((session.data.scopes[""].when as Date).toISOString()).toBe("2024-01-01T00:00:00.000Z");
   });
 
   it("rejects malformed saved data and missing sections or layers", async () => {

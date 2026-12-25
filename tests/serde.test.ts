@@ -483,6 +483,68 @@ describe("wrap / unwrap — edge cases", () => {
 // Circular references
 // ---------------------------------------------------------------------------
 
+describe("wrap / unwrap — Function", () => {
+  it("round-trips an arrow function by source", () => {
+    const fn = roundTrip((a: number, b: number) => a + b) as (a: number, b: number) => number;
+    expect(typeof fn).toBe("function");
+    expect(fn(2, 3)).toBe(5);
+  });
+
+  it("round-trips a function declaration and a nested function value", () => {
+    const value = {
+      multiply: function multiply(a: number, b: number) {
+        return a * b;
+      },
+      items: [function () {
+        return "ok";
+      }],
+    };
+    const result = roundTrip(value);
+    expect(result.multiply(4, 5)).toBe(20);
+    expect(result.items[0]()).toBe("ok");
+  });
+});
+
+describe("wrap / unwrap — $type collision escaping", () => {
+  it("round-trips a plain object with a $type key", () => {
+    const value = { $type: "Date", value: "2024-01-01T00:00:00.000Z" };
+    const result = roundTrip(value);
+    expect(result).toEqual(value);
+    expect(result.$type).toBe("Date");
+  });
+
+  it("round-trips nested plain objects with colliding $type keys", () => {
+    const value = {
+      payload: { $type: "Map", value: [["k", "v"]] },
+      list: [{ $type: "Undefined", value: null }],
+    };
+    const result = roundTrip(value);
+    expect(result).toEqual(value);
+    expect(Array.isArray(result.payload.value)).toBe(true);
+    expect(result.list[0].$type).toBe("Undefined");
+  });
+
+  it("round-trips keys starting with multiple dollar signs", () => {
+    const value = {
+      $type: "not-a-wrapper",
+      $$type: "user",
+      $value: 1,
+      $$: 2,
+      $: 3,
+    };
+    const result = roundTrip(value);
+    expect(result).toEqual(value);
+  });
+
+  it("keeps circular references alongside escaped $type keys", () => {
+    const value: any = { $type: "Date", value: "x" };
+    value.self = value;
+    const result = unwrap(wrap(value));
+    expect(result.$type).toBe("Date");
+    expect(result.self).toBe(result);
+  });
+});
+
 describe("wrap / unwrap — circular references", () => {
   // Every scenario is exercised through `unwrap(wrap(...))`: a cycle that
   // `wrap` failed to preserve would not come back as a reference.
@@ -494,7 +556,8 @@ describe("wrap / unwrap — circular references", () => {
       const wrapped = wrap(root);
       expect(wrapped.level).toBe(1);
       expect(wrapped.child.level).toBe(2);
-      expect(wrapped.child.items[0]).toBe(wrapped);
+      expect(wrapped.child.items[0]).toEqual({ $ref: [] });
+      expect(() => JSON.stringify(wrapped)).not.toThrow();
     });
 
     it("handles array with mixed codec types inside a cycle", () => {
@@ -503,7 +566,64 @@ describe("wrap / unwrap — circular references", () => {
 
       const wrapped = wrap(arr);
       expect(wrapped[0].$type).toBe("Date");
-      expect(wrapped[1].nested).toBe(wrapped);
+      expect(wrapped[1].nested).toEqual({ $ref: [] });
+    });
+  });
+
+  describe("reference paths", () => {
+    it("uses array paths for repeated references", () => {
+      const shared = { value: 1 };
+      const data = { foo: { bar: shared }, tar: shared };
+
+      const wrapped = wrap(data);
+      expect(wrapped.tar).toEqual({ $ref: ["foo", "bar"] });
+      expect(wrapped.foo.bar).toEqual({ value: 1 });
+
+      const result = roundTrip(data);
+      expect(result.tar).toBe(result.foo.bar);
+    });
+
+    it("uses wrapped keys in reference paths", () => {
+      const shared = { value: 1 };
+      const data = { $foo: shared, other: shared };
+
+      const wrapped = wrap(data);
+      expect(wrapped.other).toEqual({ $ref: ["$$foo"] });
+
+      const result = roundTrip(data);
+      expect(result.other).toBe(result.$foo);
+    });
+
+    it("references shared special-type wrappers", () => {
+      const date = new Date("2025-01-01T00:00:00.000Z");
+      const data = { a: date, b: date };
+
+      const wrapped = wrap(data);
+      expect(wrapped.b).toEqual({ $ref: ["a"] });
+
+      const result = roundTrip(data);
+      expect(result.a).toBe(result.b);
+      expect(result.a).toBeInstanceOf(Date);
+    });
+
+    it("round-trips user keys named $ref", () => {
+      const value = { $ref: ["x"], nested: { $ref: "y" } };
+      expect(roundTrip(value)).toEqual(value);
+    });
+
+    it("JSON-stringifies circular objects, arrays, Maps and Sets", () => {
+      const obj: any = { name: "root", set: new Set<unknown>(), map: new Map<string, unknown>() };
+      obj.self = obj;
+      obj.set.add(obj);
+      obj.map.set("back", obj);
+
+      const result = roundTrip(obj);
+      expect(result.name).toBe("root");
+      expect(result.self).toBe(result);
+      expect(result.set).toBeInstanceOf(Set);
+      expect([...result.set][0]).toBe(result);
+      expect(result.map).toBeInstanceOf(Map);
+      expect(result.map.get("back")).toBe(result);
     });
   });
 
@@ -633,9 +753,9 @@ describe("wrap / unwrap — circular references", () => {
       const wrapped = wrap(root);
       expect(wrapped.id).toBe("root");
       expect(wrapped.children).toHaveLength(100);
-      // all children's "root" field is the same wrapped root object
+      // all children's "root" field references the wrapped root object
       for (let i = 0; i < 100; i++) {
-        expect(wrapped.children[i].root).toBe(wrapped);
+        expect(wrapped.children[i].root).toEqual({ $ref: [] });
       }
     });
 

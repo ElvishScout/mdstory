@@ -470,9 +470,8 @@ export class StorySession {
   private snapshot: StorySessionData | null;
 
   /**
-   * Creates a session from `data` (live session state or previously saved
-   * data). The input is deep-cloned and validated; passing saved data restores
-   * it like {@link StorySession.fromSaved} does.
+   * Creates a session from live session `data`. The input is deep-cloned and
+   * validated; restore saved data via {@link StorySession.fromSaved} instead.
    */
   constructor(story: Story, data?: StorySessionData) {
     this.story = story;
@@ -506,7 +505,7 @@ export class StorySession {
   /** Creates a session restored from previously {@link StorySession.save saved} data. */
   static fromSaved(story: Story, savedData: StorySessionSavedData): StorySession {
     validateSessionDataShape(savedData, "Saved data");
-    return new StorySession(story, savedData);
+    return new StorySession(story, unwrap(structuredClone(savedData)));
   }
 
   /** Deep-clones the scope layers visible along `path` before its template renders. */
@@ -803,7 +802,7 @@ export class StorySession {
    * Saves session data to a JSON-safe object.
    *
    * The returned value can be passed directly to `JSON.stringify` and later
-   * restored via `Story.session(savedData)` or the `StorySession` constructor.
+   * restored via `Story.session(savedData)` or `StorySession.fromSaved()`.
    *
    * The saved scopes are the snapshot taken just before the section on screen
    * rendered: restoring re-renders that section once, so render-time writes
