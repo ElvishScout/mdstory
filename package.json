@@ -17,9 +17,10 @@
     "./types",
     "./skills",
     "./examples/compact",
-    "./templates/*/dist/*",
     "./README*.md",
-    "./docs/WRITING_GUIDE*.md"
+    "./docs/WRITING_GUIDE*.md",
+    "./templates/*/dist/*",
+    "./templates/*/README*.md"
   ],
   "bin": {
     "mdstory": "dist/cli/index.js"
