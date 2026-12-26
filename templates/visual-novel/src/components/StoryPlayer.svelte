@@ -194,11 +194,11 @@
       current = null;
       awaiting = false;
     } catch (err) {
-      console.error(err);
       if (current === run) {
         current = null;
         awaiting = false;
       }
+      throw err;
     }
   }
 
