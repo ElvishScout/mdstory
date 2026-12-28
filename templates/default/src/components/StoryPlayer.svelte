@@ -1,6 +1,14 @@
 <script lang="ts">
   import { tick } from "svelte";
-  import type { Section, Story, StoryDecision, StorySession, StorySessionSavedData, StoryStep } from "../../../../src";
+  import type {
+    Section,
+    Story,
+    StoryDecision,
+    StoryGenerator,
+    StorySession,
+    StorySessionSavedData,
+    StoryStep,
+  } from "../../../../src";
   import "./FcInput.svelte";
   import { processHtml } from "../lib/utils";
   import type { TemplateOptions } from "../types";
@@ -32,7 +40,7 @@
   let savedData: StorySessionSavedData | null = $state(null);
 
   /** The play generator of the current run, tagged with the epoch that started it. */
-  let current: { gen: AsyncGenerator<StoryStep, void, StoryDecision>; token: number } | null = null;
+  let current: { gen: StoryGenerator<StoryStep>; token: number } | null = null;
   /** Bumped on every start/stop so results from a superseded run are dropped. */
   let epoch = 0;
 

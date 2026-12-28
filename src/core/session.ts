@@ -30,6 +30,21 @@ export interface StoryStep extends RenderResult {
   path: string[];
 }
 
+/**
+ * The play generator returned by {@link StorySession.play}.
+ *
+ * `TReturn` is the value the generator finishes with: the core loop returns
+ * `undefined`, while a plugin may narrow it to carry an extension result when
+ * the story ends. `return()` accepts no argument (or `undefined`) because
+ * `TReturn` is normally unspecified by the core.
+ */
+export type StoryGenerator<TStep extends StoryStep = StoryStep, TReturn = unknown> = Omit<
+  AsyncGenerator<TStep, TReturn, StoryDecision>,
+  "return"
+> & {
+  return(value?: TReturn | PromiseLike<TReturn>): Promise<IteratorResult<TStep, TReturn>>;
+};
+
 /** Navigation decision and submitted values, as explicit fields. */
 export interface StoryDecisionFields {
   /** Dot-separated destination path; `null` ends the story, omitted auto-advances. */
@@ -793,8 +808,10 @@ export class StorySession {
    *   sections that are still open, and nothing is rolled back.
    * - **One loop per session** — starting a second generator on a session that
    *   is already being played throws.
+   * - **Return value** — the core loop returns `undefined`; plugins may wrap the
+   *   generator and return an extension result once the story ends.
    */
-  play<E extends Env = Env>(options: PlayOptions<E>): AsyncGenerator<StoryStep, void, StoryDecision> {
+  play<E extends Env = Env>(options: PlayOptions<E>): StoryGenerator<StoryStep> {
     return this.runLoop(options);
   }
 

@@ -5,7 +5,7 @@ import type { StoryDecision, StoryStep } from "../src/core/session.js";
  * `respond`. Returns the steps that were yielded, in order.
  */
 export async function drive(
-  gen: AsyncGenerator<StoryStep, void, StoryDecision>,
+  gen: AsyncGenerator<StoryStep, unknown, StoryDecision>,
   respond: (step: StoryStep) => StoryDecision | Promise<StoryDecision>,
 ): Promise<StoryStep[]> {
   const steps: StoryStep[] = [];

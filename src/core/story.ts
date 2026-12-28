@@ -7,8 +7,9 @@ import { parseStorySource } from "./parser.js";
 import { compileStory } from "./compiler.js";
 import { loadSource, normalizePath, parseKeyValuePairs, type TemplateData } from "../utils/index.js";
 import { StorySession } from "./session.js";
-import type { PlayOptions, StoryDecision, StorySessionSavedData, StoryStep } from "./session.js";
+import type { PlayOptions, StoryGenerator, StorySessionSavedData, StoryStep } from "./session.js";
 import { TargetIndex } from "./target-index.js";
+import type { Plugin } from "./plugin.js";
 
 /** Options for the helpers that parse, compile and build a story in one step. */
 export type StoryOptions = Partial<ParseStoryOptions & CompileStoryOptions>;
@@ -42,6 +43,15 @@ export class Story {
     this.root = root;
     this.metadata = metadata ?? {};
     this.assets = this.metadata.assets ?? {};
+  }
+
+  /**
+   * Applies a plugin to this story and returns the typed story view it
+   * provides. Plugins typically augment the story in place and return the
+   * same instance.
+   */
+  use<TStory extends Story = Story>(plugin: Plugin<TStory>): TStory {
+    return plugin.handle(this);
   }
 
   /**
@@ -109,7 +119,7 @@ export class Story {
    * {@link StorySession.play}. The session stays internal, so a host that needs
    * to save or load should create one with {@link session} and drive it itself.
    */
-  play<E extends Env = Env>(options: PlayOptions<E>): AsyncGenerator<StoryStep, void, StoryDecision> {
+  play<E extends Env = Env>(options: PlayOptions<E>): StoryGenerator<StoryStep> {
     return this.session().play(options);
   }
 }

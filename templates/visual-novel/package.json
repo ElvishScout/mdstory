@@ -7,7 +7,6 @@
     "dev": "vite",
     "build": "vite build",
     "preview": "vite preview",
-    "test": "vitest run",
     "check": "svelte-check --tsconfig ./tsconfig.app.json && tsc -p tsconfig.node.json"
   },
   "devDependencies": {
@@ -19,8 +18,7 @@
     "svelte-check": "^4.7.8",
     "typescript": "~6.0.3",
     "vite": "^8.4.0",
-    "vite-plugin-singlefile": "^2.3.3",
-    "vitest": "^4.1.9"
+    "vite-plugin-singlefile": "^2.3.3"
   },
   "dependencies": {
     "tailwindcss": "^4.1.4"

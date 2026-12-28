@@ -212,10 +212,10 @@ function printNonInteractiveStep(step: StoryStep): void {
 }
 
 async function presentNonInteractive(
-  player: AsyncGenerator<StoryStep, void, StoryDecision>,
+  player: AsyncGenerator<StoryStep, unknown, StoryDecision>,
   session: StorySession,
   statePath: string,
-  firstResult: IteratorResult<StoryStep, void>,
+  firstResult: IteratorResult<StoryStep, unknown>,
   flowOptions: { deleteStateOnEnd: boolean; pendingDecisionArgs?: PlayCommandOptions },
 ): Promise<void> {
   let result = firstResult;

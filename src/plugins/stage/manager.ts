@@ -1,5 +1,5 @@
-import type { Asset, Scope, StorySession } from "../../../../src";
-import { isDangerousKey } from "../../../../src/utils";
+import type { Asset, Scope, StorySession } from "../../core/index.js";
+import { isDangerousKey } from "../../utils/index.js";
 
 const hasOwn = (obj: object, key: PropertyKey): boolean => Object.prototype.hasOwnProperty.call(obj, key);
 
@@ -24,13 +24,13 @@ export interface Background extends BackgroundOptions {
   asset: Asset | null;
 }
 
+export interface Stage {
+  background?: Background;
+}
+
 /** Whether two background snapshots point at the same visible asset. */
 export function sameBackgroundAsset(a: Background | undefined, b: Background | undefined): boolean {
   return (a?.asset?.url ?? null) === (b?.asset?.url ?? null);
-}
-
-export interface Stage {
-  background?: Background;
 }
 
 interface InternalStage extends Stage {

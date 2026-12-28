@@ -1,9 +1,8 @@
 import { describe, it, expect } from "vitest";
-import { parseStorySource } from "../../../src/core/parser.js";
-import { compileStory } from "../../../src/core/compiler.js";
-import { fromCompiled } from "../../../src/core/story.js";
-import { sameBackgroundAsset, StageManager, type Stage } from "../src/lib/stage.js";
-import { customHelpers } from "../src/lib/helpers.js";
+import { parseStorySource } from "../src/core/parser.js";
+import { compileStory } from "../src/core/compiler.js";
+import { fromCompiled } from "../src/core/story.js";
+import { sameBackgroundAsset, StageManager, stagePlugin, type Stage } from "../src/plugins/stage/index.js";
 
 async function makeStory(body: string) {
   const source = `---
@@ -13,31 +12,29 @@ assets:
   memory: "https://example.com/memory.png"
 ---
 ${body}`;
-  return fromCompiled(compileStory(await parseStorySource(source, { base: "/test/story.md" }), { format: "html" }));
+  const story = await fromCompiled(
+    compileStory(await parseStorySource(source, { base: "/test/story.md" }), { format: "html" }),
+  );
+  return story.use(stagePlugin());
 }
 
-/** Plays with the visual novel helpers and records the stage snapshot at every yielded step. */
+/** Plays with the stage plugin and records the stage snapshot at every yielded step. */
 async function play(body: string) {
   const story = await makeStory(body);
   const session = story.session();
-  const stageManager = new StageManager(session);
   const snapshots: Array<{ path: string[]; stage: Stage }> = [];
-  const gen = session.play({
-    adapter: "html",
-    helpers: customHelpers,
-    env: { stageManager },
-  });
+  const gen = session.play({ adapter: "html" });
 
   let result = await gen.next();
   while (!result.done) {
-    snapshots.push({ path: result.value.path, stage: stageManager.snapshot() });
+    snapshots.push({ path: result.value.path, stage: result.value.stage });
     result = await gen.next({ type: "continue" });
   }
 
-  return { session, stageManager, snapshots };
+  return { session, snapshots, finalStage: result.value };
 }
 
-describe("visual novel StageManager", () => {
+describe("visual novel stage plugin", () => {
   it("starts an isolated stage from a preset and does not leak it to siblings", async () => {
     const { snapshots } = await play(`\
 {{#preset "day"}}
@@ -152,8 +149,8 @@ other text`);
     expect(scopes["outer.inner"].$stage.background.asset.url).toContain("night.png");
   });
 
-  it("keeps final onLeave background changes in the snapshot after the story ends", async () => {
-    const { stageManager } = await play(`\
+  it("returns the final stage after the last onLeave hooks run", async () => {
+    const { snapshots, finalStage } = await play(`\
 # End
 
 {{stage}}
@@ -169,7 +166,8 @@ export default {
 
 end text`);
 
-    expect(stageManager.snapshot().background).toEqual({
+    expect(snapshots[1].stage.background?.asset?.url).toContain("dawn.png");
+    expect(finalStage.stage.background).toEqual({
       asset: null,
       transition: "fade",
       duration: 300,
@@ -197,39 +195,31 @@ child text
 {{#nav null}}end{{/nav}}
 `);
     const session1 = story.session();
-    const stage1 = new StageManager(session1);
-    const gen1 = session1.play({
-      adapter: "html",
-      helpers: customHelpers,
-      env: { stageManager: stage1 },
-    });
+    const gen1 = session1.play({ adapter: "html" });
     await gen1.next(); // root
     const scene = await gen1.next({ type: "continue" });
     expect(scene.done).toBe(false);
-    expect(stage1.snapshot().background?.asset?.url).toContain("dawn.png");
+    if (!scene.done) {
+      expect(scene.value.stage.background?.asset?.url).toContain("dawn.png");
+    }
     const saved = session1.save();
     await gen1.return();
 
     const session2 = story.session(saved);
-    const stage2 = new StageManager(session2);
-    const gen2 = session2.play({
-      adapter: "html",
-      helpers: customHelpers,
-      env: { stageManager: stage2 },
-    });
+    const gen2 = session2.play({ adapter: "html" });
     const restored = await gen2.next();
     expect(restored.done).toBe(false);
     if (!restored.done) {
       expect(restored.value.text).toContain("scene text");
+      expect(restored.value.stage.background?.asset?.url).toContain("dawn.png");
     }
-    expect(stage2.snapshot().background?.asset?.url).toContain("dawn.png");
 
     const child = await gen2.next({ type: "continue", data: { target: "scene.child" } });
     expect(child.done).toBe(false);
     if (!child.done) {
       expect(child.value.text).toContain("child text");
+      expect(child.value.stage.background?.asset?.url).toContain("dawn.png");
     }
-    expect(stage2.snapshot().background?.asset?.url).toContain("dawn.png");
     await gen2.return();
   });
 

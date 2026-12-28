@@ -96,8 +96,6 @@ npx mdstory build story.md -t visual-novel
 
 `isolated=true` 可以与 `use` 同时使用，以预设作为初始舞台并切断外层继承。`{{stage}}` 不带参数时在当前 section 的层中创建空舞台，仍继承外层设置。
 
-`StageManager.snapshot()` 返回当前位置合并后的 `Stage` 深拷贝，供播放器读取当前背景。
-
 ### `{{background}}`
 
 切换当前舞台的背景：传入一个 Asset 时设置背景，传入 `null` 时清空背景。helper 本身不渲染任何内容，默认模板与 CLI 都不提供该 helper。
@@ -124,32 +122,16 @@ npx mdstory build story.md -t visual-novel
 - `duration` 必须是正的有限毫秒数，并且必须搭配 `transition="fade"`，否则抛错；不传时默认 600 毫秒。
 - 渐变时新背景位于旧背景下方，旧背景逐渐变透明；新背景加载完成之前，旧背景保持不透明，不会闪出空白。
 
-### 通过 `env.stageManager` 调用
-
-舞台与背景能力通过 `env.stageManager` 提供给 hook 和故事自定义 helper：
-
-```js
-export default {
-  onEnter(_param, env) {
-    env.stageManager.stage({ use: "night" });
-    env.stageManager.background(this.bg, { transition: "fade", duration: 1200 });
-  },
-};
-```
-
-`StageManager` 提供 `preset(name, fn, options?)`、`stage(options?)`、`background(asset, options?)` 与 `snapshot()` 方法。`{{#preset}}`、`{{stage}}`、`{{background}}` 分别调用前三个方法并完成参数校验；`preset` 与 `stage` 的 `use` 选项都按预设名查找预设，找不到时抛错。`snapshot()` 返回合并后的舞台快照。hook 中的舞台修改写入当前 section 的层，`onLeave` 中的修改写入正在离开的 section 的层。
-
-`env.stageManager` 只存在于本模板的播放器中；其它宿主传入的 `env` 中没有它。
-
 ## 故事与选项
 
-模板通过 `useInjected()` 获取要播放的故事：
+模板通过 `useInjected()` 获取要播放的故事，并在挂载播放器前应用舞台插件：
 
 ```ts
 const { story } = await useInjected();
+const injectedStory = story.use(stagePlugin());
 ```
 
-`story` 是已构建好的 `Story`，传给 `StoryPlayer`。
+`StoryPlayer` 接收应用了 `stagePlugin()` 的 `StageStory`。
 
 ## 本地开发
 
@@ -186,13 +168,13 @@ templates/visual-novel/
 │   │   ├── StoryPlayer.svelte  # 单节渲染与翻页交互
 │   │   └── FcInput.svelte      # <fc-input> 自定义元素
 │   ├── lib/
-│   │   ├── helpers.ts      # 本模板额外的 Handlebars helper
-│   │   ├── env.ts          # 本模板通过 env 暴露给故事的服务
-│   │   ├── stage.ts        # 舞台、预设与背景状态管理
+│   │   ├── helpers.ts      # 本模板额外的 Handlebars helper（{{embed}}）
 │   │   └── utils.ts        # HTML 处理工具
 │   ├── assets/icons/       # 组件用到的图标
 │   └── app.css             # Tailwind CSS 与文字框样式
 └── vite.config.ts          # 解析 placeholder.md 作为 dev 故事来源，打包为单文件
 ```
+
+舞台、预设、背景与对应 helper 封装在项目根目录的 `src/plugins/stage/` 中，由 `stagePlugin()` 注入到故事。
 
 关于 MdStory 的故事语法与 CLI 用法，请参阅[项目根目录的文档](../../README.zh-CN.md)。

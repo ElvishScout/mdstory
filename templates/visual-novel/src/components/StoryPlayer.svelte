@@ -1,23 +1,30 @@
 <script lang="ts">
-  import type { Asset, Section, Story, StoryDecision, StoryStep } from "../../../../src";
+  import type { Asset, Section, StoryDecision, StoryGenerator } from "../../../../src";
+  import {
+    sameBackgroundAsset,
+    type Background,
+    type BackgroundOptions,
+    type Stage,
+    type StageResult,
+    type StageStep,
+    type StageStory,
+  } from "../../../../src/plugins/stage";
   import "./FcInput.svelte";
-  import { processHtml } from "../lib/utils";
   import { customHelpers } from "../lib/helpers";
-  import type { VisualNovelEnv } from "../lib/env";
-  import { sameBackgroundAsset, StageManager, type Background, type BackgroundOptions, type Stage } from "../lib/stage";
+  import { processHtml } from "../lib/utils";
 
   function collectStyles(section: Section): string {
     return section.stylesheets.join("") + section.children.map(collectStyles).join("");
   }
 
   interface Props {
-    story: Story;
+    story: StageStory;
   }
 
   let { story }: Props = $props();
 
   /** The section on screen. No history is kept: every section replaces the previous one. */
-  let step: StoryStep | null = $state(null);
+  let step: StageStep | null = $state(null);
   /** True while the current section is waiting for the player. */
   let awaiting = $state(false);
 
@@ -44,9 +51,8 @@
 
   /** The play generator of the current run, tagged with the epoch that started it. */
   let current: {
-    gen: AsyncGenerator<StoryStep, void, StoryDecision>;
+    gen: StoryGenerator<StageStep, StageResult>;
     token: number;
-    stage: StageManager;
   } | null = null;
   /** Bumped on every start/stop so results from a superseded run are dropped. */
   let epoch = 0;
@@ -141,10 +147,8 @@
     appliedBackground = undefined;
 
     const session = story.session();
-    const stage = new StageManager(session);
-    const env: VisualNovelEnv = { stageManager: stage };
-    const gen = session.play({ adapter: "html", helpers: customHelpers, env });
-    current = { gen, token, stage };
+    const gen = session.play({ adapter: "html", helpers: customHelpers });
+    current = { gen, token };
     await advance(token);
   }
 
@@ -178,7 +182,7 @@
         }
 
         step = result.value;
-        applyStage(run.stage.snapshot());
+        applyStage(result.value.stage);
         awaiting = true;
         return; // The form submission drives the next step.
       }
@@ -188,7 +192,7 @@
       }
 
       // Apply changes made by the final onLeave hooks before the story goes inert.
-      applyStage(run.stage.snapshot());
+      applyStage(result.value.stage);
 
       // The story is over: the last section stays on screen, inert.
       current = null;

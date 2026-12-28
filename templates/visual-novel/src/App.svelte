@@ -1,17 +1,20 @@
 <script lang="ts">
-  import { type Story, useInjected } from "../../../src";
+  import { useInjected } from "../../../src";
+  import { stagePlugin, type StageStory } from "../../../src/plugins/stage";
   import StoryPlayer from "./components/StoryPlayer.svelte";
   import { dataUrlToBlob } from "./lib/utils";
 
-  let story: Story | undefined = $state();
+  let story: StageStory | undefined = $state();
 
   $effect(() => {
     const originalTitle = document.title;
 
     const assetUrls: string[] = [];
 
-    useInjected().then(({ story: s }) => {
-      for (const asset of Object.values(s.assets)) {
+    useInjected().then(({ story: injected }) => {
+      const injectedStory = injected.use(stagePlugin());
+
+      for (const asset of Object.values(injectedStory.assets)) {
         if (asset.url.startsWith("data:")) {
           const objectUrl = URL.createObjectURL(dataUrlToBlob(asset.url));
           assetUrls.push(objectUrl);
@@ -19,8 +22,8 @@
         }
       }
 
-      document.title = s.title;
-      story = s;
+      document.title = injectedStory.title;
+      story = injectedStory;
     });
 
     return () => {
