@@ -3,6 +3,10 @@ import { isDangerousKey } from "../../../../src/utils";
 
 const hasOwn = (obj: object, key: PropertyKey): boolean => Object.prototype.hasOwnProperty.call(obj, key);
 
+export interface PresetOptions {
+  use?: string;
+}
+
 export interface StageOptions {
   use?: string;
   isolated?: boolean;
@@ -91,17 +95,32 @@ export class StageManager {
     return undefined;
   }
 
-  preset(name: string, inner?: () => void) {
+  private resolvePreset(name: string): InternalStage {
+    const preset = this.findPreset(name);
+    if (!preset) {
+      throw new Error(`Unknown stage preset: ${name}`);
+    }
+    return preset;
+  }
+
+  preset(name: string, inner?: () => void, options?: PresetOptions) {
     assertPresetName(name);
     if (this.currentPreset) {
       throw new Error("Cannot define a preset inside another preset");
     }
 
+    const base = options?.use !== undefined ? this.resolvePreset(options.use) : undefined;
     const presets = (this.currentLayer.$presets ??= {});
-    if (!hasOwn(presets, name)) {
-      presets[name] = {};
+    let preset: InternalStage;
+    if (base !== undefined) {
+      preset = structuredClone(base);
+      presets[name] = preset;
+    } else {
+      if (!hasOwn(presets, name)) {
+        presets[name] = {};
+      }
+      preset = presets[name];
     }
-    const preset = presets[name];
     this.currentPreset = preset;
     try {
       inner?.();
@@ -111,10 +130,7 @@ export class StageManager {
   }
 
   stage(options?: StageOptions) {
-    const preset = options?.use !== undefined ? this.findPreset(options.use) : undefined;
-    if (options?.use !== undefined && !preset) {
-      throw new Error(`Unknown stage preset: ${options.use}`);
-    }
+    const preset = options?.use !== undefined ? this.resolvePreset(options.use) : undefined;
 
     const layer = this.currentLayer;
     const stage = structuredClone(preset ?? {}) as InternalStage;

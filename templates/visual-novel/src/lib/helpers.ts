@@ -29,14 +29,22 @@ export const customHelpers: HelperMap<VisualNovelEnv> = {
     }
     return { text: html, raw: true };
   },
-  preset({ args, children }, env) {
+  preset({ args, options, children }, env) {
     const name = args[0];
+    const use = options.use;
     if (typeof name !== "string") {
       throw new Error("{{preset}} expects a preset name");
     }
-    env.stageManager.preset(name, () => {
-      children?.();
-    });
+    if (use !== undefined && typeof use !== "string") {
+      throw new Error("{{preset}} use must be a string");
+    }
+    env.stageManager.preset(
+      name,
+      () => {
+        children?.();
+      },
+      { use },
+    );
     return undefined;
   },
   stage({ options }, env) {

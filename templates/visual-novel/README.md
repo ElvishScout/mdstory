@@ -76,18 +76,23 @@ npx mdstory build story.md -t visual-novel
 {{background night transition="fade" duration=1200}}
 {{/preset}}
 
+{{#preset "rainy" use="night"}}
+{{background rain}}
+{{/preset}}
+
 {{stage use="night"}}
 
 {{stage isolated=true}}
 
-{{stage use="night" isolated=true}}
+{{stage use="rainy" isolated=true}}
 ```
 
-| helper                             | 说明                                                                                                                                    |
-| ---------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------- |
-| `{{#preset "name"}}...{{/preset}}` | 在当前 section 的 scope 层定义或更新名为 `name` 的预设；块内的舞台 helper 写入该预设。`name` 必须是字符串，不能在另一个预设内定义预设。 |
-| `{{stage use="name"}}`             | 以预设 `name` 的副本作为当前 section 的舞台。预设从当前 section 及其祖先的 scope 层查找，不受 `isolated` 影响；找不到预设时抛错。       |
-| `{{stage isolated=true}}`          | 当前 section 使用独立舞台，继承合并在这一层停止，不再读取外层舞台。                                                                     |
+| helper                                        | 说明                                                                                                                                                             |
+| --------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `{{#preset "name"}}...{{/preset}}`            | 在当前 section 的 scope 层定义或更新名为 `name` 的预设；块内的舞台 helper 写入该预设。`name` 必须是字符串，不能在另一个预设内定义预设。                          |
+| `{{#preset "name" use="base"}}...{{/preset}}` | 以预设 `base` 的副本作为新预设的初始舞台：未在块内覆盖的设置继承自 `base`，修改不会影响 `base`。预设从当前 section 及其祖先的 scope 层查找；找不到基预设时抛错。 |
+| `{{stage use="name"}}`                        | 以预设 `name` 的副本作为当前 section 的舞台。预设从当前 section 及其祖先的 scope 层查找，不受 `isolated` 影响；找不到预设时抛错。                                |
+| `{{stage isolated=true}}`                     | 当前 section 使用独立舞台，继承合并在这一层停止，不再读取外层舞台。                                                                                              |
 
 `isolated=true` 可以与 `use` 同时使用，以预设作为初始舞台并切断外层继承。`{{stage}}` 不带参数时在当前 section 的层中创建空舞台，仍继承外层设置。
 
@@ -132,7 +137,7 @@ export default {
 };
 ```
 
-`StageManager` 提供 `preset(name, fn)`、`stage(options?)`、`background(asset, options?)` 与 `snapshot()` 方法。`{{#preset}}`、`{{stage}}`、`{{background}}` 分别调用前三个方法并完成参数校验；`snapshot()` 返回合并后的舞台快照。hook 中的舞台修改写入当前 section 的层，`onLeave` 中的修改写入正在离开的 section 的层。
+`StageManager` 提供 `preset(name, fn, options?)`、`stage(options?)`、`background(asset, options?)` 与 `snapshot()` 方法。`{{#preset}}`、`{{stage}}`、`{{background}}` 分别调用前三个方法并完成参数校验；`preset` 与 `stage` 的 `use` 选项都按预设名查找预设，找不到时抛错。`snapshot()` 返回合并后的舞台快照。hook 中的舞台修改写入当前 section 的层，`onLeave` 中的修改写入正在离开的 section 的层。
 
 `env.stageManager` 只存在于本模板的播放器中；其它宿主传入的 `env` 中没有它。
 

@@ -233,6 +233,57 @@ child text
     await gen2.return();
   });
 
+  it("defines a preset from another preset via use without changing the base", async () => {
+    const { snapshots } = await play(`\
+{{#preset "day"}}
+{{background dawn}}
+{{/preset}}
+
+{{#preset "rainy" use="day"}}
+{{background night}}
+{{/preset}}
+
+{{#preset "copy" use="day"}}
+{{/preset}}
+
+# Rainy {#rainy}
+
+{{stage use="rainy"}}
+
+rainy text
+
+# Copy {#copy}
+
+{{stage use="copy"}}
+
+copy text`);
+
+    expect(snapshots[1].stage.background?.asset?.url).toContain("night.png");
+    expect(snapshots[2].stage.background?.asset?.url).toContain("dawn.png");
+  });
+
+  it("clones the base preset when defining a preset with use", async () => {
+    const story = await makeStory("");
+    const manager = new StageManager(story.session());
+    const dawn = { url: "https://example.com/dawn.png" };
+    const night = { url: "https://example.com/night.png" };
+
+    manager.preset("day", () => manager.background(dawn));
+    manager.preset("copy", undefined, { use: "day" });
+    manager.preset("day", () => manager.background(night));
+
+    expect(manager.stage({ use: "copy" }).background?.asset?.url).toBe(dawn.url);
+    expect(manager.stage({ use: "day" }).background?.asset?.url).toBe(night.url);
+  });
+
+  it("rejects a preset definition that uses an unknown preset", async () => {
+    const story = await makeStory("");
+    const manager = new StageManager(story.session());
+
+    expect(() => manager.preset("broken", undefined, { use: "missing" })).toThrow("Unknown stage preset: missing");
+    expect(() => manager.stage({ use: "broken" })).toThrow("Unknown stage preset: broken");
+  });
+
   it("rejects dangerous preset names without polluting Object.prototype", async () => {
     const story = await makeStory("");
     const manager = new StageManager(story.session());
@@ -245,6 +296,9 @@ child text
           name,
         ).toThrow(`Preset name is reserved: ${name}`);
         expect(() => manager.stage({ use: name }), name).toThrow(`Preset name is reserved: ${name}`);
+        expect(() => manager.preset("derived", undefined, { use: name }), name).toThrow(
+          `Preset name is reserved: ${name}`,
+        );
       }
       expect(prototype.background).toBeUndefined();
     } finally {
@@ -271,12 +325,9 @@ child text
 
     expect(sameBackgroundAsset(undefined, undefined)).toBe(true);
     expect(sameBackgroundAsset(undefined, { asset: null, transition: "fade" })).toBe(true);
-    expect(
-      sameBackgroundAsset(
-        { asset: dawn },
-        { asset: { url: dawn.url }, transition: "fade", duration: 1200 },
-      ),
-    ).toBe(true);
+    expect(sameBackgroundAsset({ asset: dawn }, { asset: { url: dawn.url }, transition: "fade", duration: 1200 })).toBe(
+      true,
+    );
     expect(sameBackgroundAsset({ asset: dawn }, { asset: night })).toBe(false);
     expect(sameBackgroundAsset({ asset: null }, { asset: night })).toBe(false);
   });
