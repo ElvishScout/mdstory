@@ -428,7 +428,7 @@ scene text`);
     });
   });
 
-  it("deletes sprites created in a child section but keeps parent sprites alive", async () => {
+  it("keeps sprites on the stage across section changes until the play stops", async () => {
     const calls: Array<{ method: string; name?: string }> = [];
     const adapter: StageAdapter = {
       start() {
@@ -450,6 +450,7 @@ scene text`);
     const story = await makeStory(`\
 # Parent {#parent}
 
+{{stage}}
 {{sprite "parent" dawn}}
 
 parent text
@@ -462,7 +463,15 @@ one text
 
 ## Two {#two}
 
-two text`);
+{{move "child" left=20}}
+
+two text
+
+# Other {#other}
+
+{{delete "parent"}}
+
+other text`);
     const gen = story
       .session()
       .play({ adapter: "html", stageAdapter: adapter });
@@ -473,14 +482,21 @@ two text`);
     await delay(5);
     await gen.next({ type: "continue" }); // two (one leaves)
     await delay(5);
+    expect(calls).toEqual([
+      { method: "start" },
+      { method: "createSprite", name: "parent" },
+      { method: "createSprite", name: "child" },
+    ]);
+    await gen.next({ type: "continue" }); // other (parent and two leave)
+    await delay(5);
     await gen.next({ type: "continue" }); // end
 
     expect(calls).toEqual([
       { method: "start" },
       { method: "createSprite", name: "parent" },
       { method: "createSprite", name: "child" },
-      { method: "deleteSprite", name: "child" },
       { method: "deleteSprite", name: "parent" },
+      { method: "deleteSprite", name: "child" },
       { method: "stop" },
     ]);
   });
@@ -645,6 +661,81 @@ scene text`);
     ]);
   });
 
+  it("starts a new empty stage with {{stage}} and clears the previous background and sprites", async () => {
+    const { calls, session } = await play(`\
+# First {#first}
+
+{{background dawn}}
+{{sprite "hero" dawn}}
+{{sprite "ghost" night show=false}}
+
+first text
+
+# Second {#second}
+
+{{stage}}
+
+second text`);
+
+    expect(calls.map((call) => call.method)).toEqual([
+      "start",
+      "background",
+      "createSprite",
+      "deleteSprite",
+      "background",
+      "stop",
+    ]);
+    expect(calls[1].args[0]).toBe("https://example.com/dawn.png");
+    expect(calls[2].args[0]).toBe("hero");
+    expect(calls[3].args[0]).toBe("hero");
+    expect(calls[4].args[0]).toBeNull();
+    expect((session.data.scopes.second as any).$stage).toEqual({
+      background: { asset: null },
+      sprites: {},
+      $owner: "second",
+    });
+  });
+
+  it("starts a new preset stage with {{stage use=...}} and clears the previous stage first", async () => {
+    const { calls } = await play(`\
+{{#preset "day"}}
+{{background dawn}}
+{{sprite "hero" dawn}}
+{{/preset}}
+
+# First {#first}
+
+{{background night}}
+{{sprite "old" night}}
+
+first text
+
+# Second {#second}
+
+{{stage use="day"}}
+
+second text`);
+
+    expect(calls.map((call) => call.method)).toEqual([
+      "start",
+      "background",
+      "createSprite",
+      "deleteSprite",
+      "background",
+      "background",
+      "createSprite",
+      "deleteSprite",
+      "stop",
+    ]);
+    expect(calls[1].args[0]).toBe("https://example.com/night.png");
+    expect(calls[2].args[0]).toBe("old");
+    expect(calls[3].args[0]).toBe("old");
+    expect(calls[4].args[0]).toBeNull();
+    expect(calls[5].args[0]).toBe("https://example.com/dawn.png");
+    expect(calls[6].args[0]).toBe("hero");
+    expect(calls[7].args[0]).toBe("hero");
+  });
+
   it("clones the base preset when defining a preset with use", async () => {
     const story = await makeStory("");
     const { adapter, calls } = createMockAdapter();
@@ -667,6 +758,7 @@ scene text`);
     manager.stage({ use: "day" });
     await manager.flush();
     expect(calls.filter((call) => call.method === "background").map((call) => call.args[0])).toEqual([
+      null,
       "https://example.com/dawn.png",
       "https://example.com/night.png",
     ]);
@@ -781,7 +873,8 @@ scene text`);
       [`{{wait}}`, /\{\{wait\}\}/],
       [`{{wait -1}}`, /\{\{wait\}\}/],
       [`{{wait "soon"}}`, /\{\{wait\}\}/],
-      [`{{stage}}`, /\{\{stage\}\}/],
+      [`{{stage use=123}}`, /\{\{stage\}\}/],
+      [`{{stage isolated=true}}`, /\{\{stage\}\}/],
     ];
     for (const [call, pattern] of cases) {
       await expect(
@@ -873,7 +966,8 @@ second text`);
     expect(projected.background.asset.url).toContain("night.png");
     expect(projected.sprites.hero.asset.url).toContain("dawn.png");
     expect(projected.sprites.hero.left).toBe(10);
-    expect(projected.sprites.hero.$owner).toBe("first");
+    expect(projected.$owner).toBe("first");
+    expect(projected.sprites.hero.$owner).toBeUndefined();
 
     const saved = session.save();
     // save() keeps the pre-projection scope snapshot for the current section.

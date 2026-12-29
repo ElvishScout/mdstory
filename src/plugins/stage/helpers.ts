@@ -77,13 +77,13 @@ export function useHelpers(): HelperMap<StageEnv> {
     },
     stage({ options }, env) {
       const use = options.use;
-      if (typeof use !== "string") {
+      if (use !== undefined && typeof use !== "string") {
         throw new Error("{{stage}} use must be a string");
       }
       if (options.isolated !== undefined) {
         throw new Error("{{stage}} isolated is no longer supported");
       }
-      env.stageManager.stage({ use });
+      env.stageManager.stage(use === undefined ? undefined : { use });
       return undefined;
     },
     /**

@@ -61,6 +61,7 @@ export interface StageAdapter {
 }
 
 export type StageAction =
+  | { type: "clearStage" }
   | { type: "background"; asset: Asset | null; options?: BackgroundOptions }
   | { type: "createSprite"; name: string; options: SpriteOptions }
   | { type: "moveSprite"; name: string; options: SpriteMoveOptions }
@@ -72,18 +73,19 @@ export interface PresetOptions {
 }
 
 export interface StageOptions {
-  use: string;
+  use?: string;
 }
 
 interface StoredSprite extends SpriteTransform {
   asset: Asset;
   show: boolean;
-  $owner?: string;
 }
 
 interface StoredStage {
   background: { asset: Asset | null };
   sprites: Record<string, StoredSprite>;
+  /** Section that owns this stage; all its sprites are cleaned up when that section exits. */
+  $owner?: string;
 }
 
 interface PendingAction {
@@ -171,10 +173,14 @@ function cloneStoredStage(stage: StoredStage): StoredStage {
       sprites[name] = cloneStoredSprite(sprite);
     }
   }
-  return {
+  const copy: StoredStage = {
     background: { asset: stage.background.asset ? { ...stage.background.asset } : null },
     sprites,
   };
+  if (stage.$owner !== undefined) {
+    copy.$owner = stage.$owner;
+  }
+  return copy;
 }
 
 function emptyStage(): StoredStage {
@@ -220,13 +226,14 @@ function fromStoredStage(value: unknown): StoredStage | null {
       if (typeof stored.duration === "number" && Number.isFinite(stored.duration) && stored.duration > 0) {
         sprite.duration = stored.duration;
       }
-      if (typeof stored.$owner === "string") {
-        sprite.$owner = stored.$owner;
-      }
       sprites[name] = sprite;
     }
   }
-  return { background: { asset: background }, sprites };
+  const stage: StoredStage = { background: { asset: background }, sprites };
+  if (typeof raw.$owner === "string") {
+    stage.$owner = raw.$owner;
+  }
+  return stage;
 }
 
 function adapterCreateOptions(sprite: StoredSprite): SpriteOptions {
@@ -235,6 +242,8 @@ function adapterCreateOptions(sprite: StoredSprite): SpriteOptions {
 
 function cloneAction(action: StageAction): StageAction {
   switch (action.type) {
+    case "clearStage":
+      return { type: "clearStage" };
     case "background": {
       const copy: StageAction = { type: "background", asset: action.asset ? { ...action.asset } : null };
       if (action.options) {
@@ -322,6 +331,7 @@ export class StageManager {
   private currentStepPathKey: string | null = null;
   private replayAbort: AbortController | null = null;
   private replayPromise: Promise<void> | null = null;
+  private latestStage: StoredStage | null = null;
   private started = false;
   private stopped = false;
 
@@ -420,13 +430,19 @@ export class StageManager {
     }
   }
 
-  /** Applies a named preset by appending its action sequence to this step's actions. */
-  stage(options: StageOptions): void {
+  /**
+   * Starts a new stage by clearing the current one, then applies the named
+   * preset's action sequence if `use` is given. Without `use`, the new stage
+   * stays empty.
+   */
+  stage(options?: StageOptions): void {
     const name = options?.use;
-    if (typeof name !== "string") {
-      throw new Error("{{stage}} expects a preset name via use");
+    if (name !== undefined && typeof name !== "string") {
+      throw new Error("{{stage}} use must be a string");
     }
-    for (const action of this.resolvePreset(name)) {
+    const preset = name !== undefined ? this.resolvePreset(name) : [];
+    this.enqueue({ type: "clearStage" });
+    for (const action of preset) {
       this.enqueue(cloneAction(action));
     }
   }
@@ -509,6 +525,7 @@ export class StageManager {
       }
       if (baseStage && baseKey !== null) {
         this.currentStepPathKey = baseKey;
+        this.latestStage = cloneStoredStage(baseStage);
         await this.applyStoredToAdapter(baseStage);
       }
     }
@@ -546,20 +563,21 @@ export class StageManager {
       this.writeStoredStage(oldKey, cloneStoredStage(state));
     }
 
-    for (const [name, sprite] of Object.entries(state.sprites)) {
-      const owner = sprite.$owner ?? "";
-      if (ended.has(owner)) {
+    if (state.$owner !== undefined && ended.has(state.$owner)) {
+      for (const [name, sprite] of Object.entries(state.sprites)) {
         if (sprite.show) {
           replay.push({ type: "deleteSprite", name });
         }
-        delete state.sprites[name];
       }
+      state.sprites = {};
+      delete state.$owner;
     }
 
     for (const entry of otherActions) {
       applyActionToState(state, entry.action, entry.ownerPath, replay);
     }
 
+    this.latestStage = cloneStoredStage(state);
     if (newKey !== null) {
       this.writeStoredStage(newKey, cloneStoredStage(state));
     }
@@ -635,10 +653,7 @@ export class StageManager {
   }
 
   private deleteRemainingSprites(): void {
-    const stage =
-      this.currentStepPathKey !== null
-        ? fromStoredStage((this.session.data.scopes[this.currentStepPathKey] as InternalScope | undefined)?.$stage)
-        : null;
+    const stage = this.latestStage;
     if (!stage) {
       return;
     }
@@ -742,6 +757,8 @@ export class StageManager {
 
   private dispatchReplay(action: Exclude<StageAction, { type: "wait" }>): MaybePromise<void> | undefined {
     switch (action.type) {
+      case "clearStage":
+        return;
       case "background":
         return this.adapter.setBackground?.(action.asset, action.options);
       case "createSprite":
@@ -758,6 +775,12 @@ export class StageManager {
 }
 
 /** Applies one helper action to the projected `$stage` state and appends resolved adapter commands. */
+function ensureStageOwner(state: StoredStage, ownerPath: string): void {
+  if (state.$owner === undefined) {
+    state.$owner = ownerPath;
+  }
+}
+
 function applyActionToState(
   state: StoredStage,
   action: StageAction,
@@ -765,11 +788,27 @@ function applyActionToState(
   replay: StageAction[],
 ): void {
   switch (action.type) {
+    case "clearStage": {
+      if (state.background.asset) {
+        replay.push({ type: "background", asset: null });
+      }
+      state.background = { asset: null };
+      for (const [name, sprite] of Object.entries(state.sprites)) {
+        if (sprite.show) {
+          replay.push({ type: "deleteSprite", name });
+        }
+      }
+      state.sprites = {};
+      state.$owner = ownerPath;
+      return;
+    }
     case "background":
+      ensureStageOwner(state, ownerPath);
       state.background = { asset: action.asset ? { ...action.asset } : null };
       replay.push(cloneAction(action));
       return;
     case "createSprite": {
+      ensureStageOwner(state, ownerPath);
       const existing = state.sprites[action.name];
       if (existing?.show) {
         replay.push({ type: "deleteSprite", name: action.name });
@@ -779,7 +818,6 @@ function applyActionToState(
         asset: { ...action.options.asset },
         show,
         ...extractTransform(action.options),
-        $owner: ownerPath,
       };
       delete state.sprites[action.name];
       state.sprites[action.name] = sprite;
@@ -797,6 +835,7 @@ function applyActionToState(
       if (!existing) {
         return;
       }
+      ensureStageOwner(state, ownerPath);
       const oldShow = existing.show;
       const oldTransform = extractTransform(existing);
       const nextTransform = mergeTransform(oldTransform, action.options);
@@ -806,9 +845,6 @@ function applyActionToState(
         show: nextShow,
         ...nextTransform,
       };
-      if (existing.$owner !== undefined) {
-        next.$owner = existing.$owner;
-      }
       state.sprites[action.name] = next;
 
       if (oldShow && nextShow) {
