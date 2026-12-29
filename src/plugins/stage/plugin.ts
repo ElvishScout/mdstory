@@ -1,72 +1,63 @@
 import type { HelperMap } from "../../core/adapter.js";
 import type { Env } from "../../core/definitions.js";
 import type { Plugin } from "../../core/plugin.js";
-import type {
-  PlayOptions,
-  StoryGenerator,
-  StorySession,
-  StorySessionSavedData,
-  StoryStep,
-} from "../../core/session.js";
+import type { PlayOptions, StoryGenerator, StoryStep } from "../../core/session.js";
 import type { Story } from "../../core/story.js";
 import { useHelpers } from "./helpers.js";
 import { StageManager } from "./manager.js";
-import type { Stage } from "./manager.js";
+import type { StageAdapter } from "./manager.js";
+
+/** The environment the host provides to the stage plugin. */
+export interface StageHostEnv extends Env {
+  /** Host-owned stage adapter that carries out stage actions. */
+  stageAdapter: StageAdapter;
+}
 
 /** The environment a story gets from the stage plugin. */
-export type StageEnv = {
+export type StageEnv = StageHostEnv & {
   stageManager: StageManager;
 };
 
-/** A yielded story step with the current stage snapshot attached. */
-export interface StageStep extends StoryStep {
-  /** Merged stage snapshot at the section being shown. */
-  stage: Stage;
-}
+/** A story with the stage plugin applied (the play interface itself is unchanged). */
+export type StageStory = Story;
 
-/** The value returned when a play generator with the stage plugin ends. */
-export interface StageResult {
-  /** Merged stage snapshot after the last `onLeave` hooks ran. */
-  stage: Stage;
-}
-
-/** A play session extended by the stage plugin. */
-export interface StageSession extends StorySession {
-  /**
-   * Plays with the stage helpers and env injected. Yields steps carrying the
-   * current stage snapshot, and returns the final result carrying the stage
-   * snapshot once the whole section tree has been left.
-   */
-  play<E extends Env = Env>(options: PlayOptions<E>): StoryGenerator<StageStep, StageResult>;
-}
-
-/** A story extended by the stage plugin. */
-export interface StageStory extends Story {
-  session(savedData?: StorySessionSavedData): StageSession;
-  play<E extends Env = Env>(options: PlayOptions<E>): StoryGenerator<StageStep, StageResult>;
+function resolveAdapter(env: Env | undefined): StageAdapter {
+  const adapter = (env as { stageAdapter?: unknown } | undefined)?.stageAdapter;
+  if (
+    typeof adapter !== "object" ||
+    adapter === null ||
+    typeof (adapter as StageAdapter).setBackground !== "function" ||
+    typeof (adapter as StageAdapter).createSprite !== "function" ||
+    typeof (adapter as StageAdapter).moveSprite !== "function" ||
+    typeof (adapter as StageAdapter).deleteSprite !== "function"
+  ) {
+    throw new Error(
+      "Stage plugin requires a host adapter implementing setBackground, createSprite, moveSprite and deleteSprite — pass it as env.stageAdapter.",
+    );
+  }
+  return adapter as StageAdapter;
 }
 
 /**
- * Adds stage presets and backgrounds to a story. Play loops get a
- * {@link StageManager} injected into `env.stageManager`, stage helpers are
- * registered, and every yielded step carries a `stage` snapshot. The play
- * generator returns an object carrying the final stage snapshot, taken after
- * the last `onLeave` hooks ran.
+ * Adds procedural stage helpers to a story. The host provides a
+ * {@link StageAdapter} through `env.stageAdapter`; stage helpers append actions
+ * to a per-play queue that the plugin executes sequentially against the
+ * adapter. The adapter also receives lifecycle callbacks around the play loop.
  */
 export function stagePlugin(): Plugin<StageStory> {
   return {
     handle(story) {
       const oldSession = story.session;
 
-      story.session = function (savedData?: StorySessionSavedData): StageSession {
+      story.session = function (savedData) {
         const session = oldSession.call(story, savedData);
-        const oldPlay: (options: PlayOptions) => StoryGenerator<StoryStep> = session.play;
-        const stageSession = session as StageSession;
+        const oldPlay = session.play;
 
-        stageSession.play = async function* <E extends Env = Env>(
+        session.play = async function* <E extends Env = Env>(
           playOptions: PlayOptions<E>,
-        ): StoryGenerator<StageStep, StageResult> {
-          const stageManager = new StageManager(session);
+        ): StoryGenerator<StoryStep> {
+          const adapter = resolveAdapter(playOptions.env);
+          const stageManager = new StageManager(session, adapter);
 
           const mergedOptions: PlayOptions = {
             ...playOptions,
@@ -79,20 +70,27 @@ export function stagePlugin(): Plugin<StageStory> {
 
           const generator = oldPlay.call(session, mergedOptions);
           try {
+            await stageManager.start();
             let iter = await generator.next();
             while (!iter.done) {
-              const step: StageStep = { ...iter.value, stage: stageManager.snapshot() };
-              const decision = yield step;
+              stageManager.commitStep(iter.value.path);
+              const decision = yield iter.value;
+              await stageManager.abortPending();
               iter = await generator.next(decision);
             }
-            const ret = typeof iter.value === "object" && iter.value !== null ? iter.value : {};
-            return { ...ret, stage: stageManager.snapshot() };
+            stageManager.commitStep(null);
+            await stageManager.flush();
+            return iter.value;
           } finally {
-            await generator.return();
+            try {
+              await generator.return();
+            } finally {
+              await stageManager.stop();
+            }
           }
         };
 
-        return stageSession;
+        return session;
       };
 
       return story as StageStory;

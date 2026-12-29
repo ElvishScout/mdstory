@@ -188,7 +188,8 @@ assets:
 点击画面任意位置翻页：没有输入和选项的 section 不会自动翻页。
 
 {{background dawn}}
-{{sprite "traveler" traveler left="8%" bottom="6%" height="78%" show=true transition="translate"}}
+{{wait 300}}
+{{sprite "traveler" traveler left="8%" bottom="6%" height="78%" transition="translate"}}
 
 # 第一幕 {#act1}
 
@@ -204,7 +205,7 @@ assets:
 
 # 询问 {#ask}
 
-{{sprite "traveler" left="56%"}}
+{{move "traveler" left="56%" transition="translate"}}
 
 怎么称呼你？{{input name=name}}
 
@@ -219,6 +220,6 @@ assets:
 # 结局 {#ending}
 
 {{background night transition="fade"}}
-{{sprite "traveler" show=false}}
+{{delete "traveler"}}
 
 故事到此结束。

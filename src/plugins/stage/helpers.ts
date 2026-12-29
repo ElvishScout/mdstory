@@ -1,5 +1,12 @@
 import type { Asset, HelperMap } from "../../core/index.js";
-import type { BackgroundTransition, SpriteOptions, SpriteTransition } from "./manager.js";
+import type {
+  BackgroundOptions,
+  BackgroundTransition,
+  SpriteMoveOptions,
+  SpriteOptions,
+  SpriteTransform,
+  SpriteTransition,
+} from "./manager.js";
 import type { StageEnv } from "./plugin.js";
 
 function isAsset(value: unknown): value is Asset {
@@ -7,6 +14,46 @@ function isAsset(value: unknown): value is Asset {
 }
 
 const SPRITE_SIZE_KEYS = ["width", "height", "left", "top", "right", "bottom"] as const;
+
+function readTransform(options: Record<string, any>, helperName: string): SpriteTransform {
+  const transform: SpriteTransform = {};
+  for (const key of SPRITE_SIZE_KEYS) {
+    const value = options[key];
+    if (value === undefined) {
+      continue;
+    }
+    if (typeof value === "number" ? !Number.isFinite(value) : typeof value !== "string") {
+      throw new Error(`{{${helperName}}} ${key} must be a number or string`);
+    }
+    transform[key] = value;
+  }
+  const transition = options.transition as SpriteTransition | undefined;
+  if (transition !== undefined && transition !== "none" && transition !== "translate") {
+    throw new Error(`{{${helperName}}} transition must be "none" or "translate"`);
+  }
+  const duration = options.duration as number | undefined;
+  if (duration !== undefined && (typeof duration !== "number" || !Number.isFinite(duration) || duration <= 0)) {
+    throw new Error(`{{${helperName}}} duration must be a positive number of milliseconds`);
+  }
+  if (duration !== undefined && transition !== "translate") {
+    throw new Error(`{{${helperName}}} duration needs transition="translate"`);
+  }
+  if (transition !== undefined) {
+    transform.transition = transition;
+  }
+  if (duration !== undefined) {
+    transform.duration = duration;
+  }
+  return transform;
+}
+
+function readShow(options: Record<string, any>, helperName: string): boolean | undefined {
+  const show = options.show;
+  if (show !== undefined && typeof show !== "boolean") {
+    throw new Error(`{{${helperName}}} show must be a boolean`);
+  }
+  return show as boolean | undefined;
+}
 
 export function useHelpers(): HelperMap<StageEnv> {
   return {
@@ -30,14 +77,13 @@ export function useHelpers(): HelperMap<StageEnv> {
     },
     stage({ options }, env) {
       const use = options.use;
-      if (use !== undefined && typeof use !== "string") {
+      if (typeof use !== "string") {
         throw new Error("{{stage}} use must be a string");
       }
-      const isolated = options.isolated;
-      if (isolated !== undefined && typeof isolated !== "boolean") {
-        throw new Error("{{stage}} isolated must be a boolean");
+      if (options.isolated !== undefined) {
+        throw new Error("{{stage}} isolated is no longer supported");
       }
-      env.stageManager.stage({ use, isolated });
+      env.stageManager.stage({ use });
       return undefined;
     },
     /**
@@ -62,13 +108,19 @@ export function useHelpers(): HelperMap<StageEnv> {
       if (duration !== undefined && transition !== "fade") {
         throw new Error('{{background}} duration needs transition="fade"');
       }
-      env.stageManager.background(asset, { transition, duration });
+      const bgOptions: BackgroundOptions = {};
+      if (transition !== undefined) {
+        bgOptions.transition = transition;
+      }
+      if (duration !== undefined) {
+        bgOptions.duration = duration;
+      }
+      env.stageManager.background(asset, Object.keys(bgOptions).length > 0 ? bgOptions : undefined);
       return undefined;
     },
     /**
-     * Places, updates, or hides a named sprite on the stage. Renders nothing.
-     * The asset can be passed as the second positional argument or as the
-     * `asset` option, or left empty with `null`.
+     * Creates a named sprite. The asset can be passed as the second positional
+     * argument or as the `asset` option. Renders nothing.
      */
     sprite({ args, options }, env) {
       const name = args[0];
@@ -77,40 +129,53 @@ export function useHelpers(): HelperMap<StageEnv> {
       }
 
       const rawAsset = options.asset !== undefined ? options.asset : args[1];
-      if (rawAsset !== undefined && rawAsset !== null && !isAsset(rawAsset)) {
+      if (!isAsset(rawAsset)) {
         throw new Error("{{sprite}} expects an asset");
       }
 
-      const sprite: SpriteOptions = {};
-      if (rawAsset !== undefined) {
-        sprite.asset = rawAsset as Asset | null;
-      }
-      for (const key of SPRITE_SIZE_KEYS) {
-        const value = options[key];
-        if (value === undefined) {
-          continue;
-        }
-        if (typeof value === "number" ? !Number.isFinite(value) : typeof value !== "string") {
-          throw new Error(`{{sprite}} ${key} must be a number or string`);
-        }
-        sprite[key] = value;
-      }
-      const transition = options.transition as SpriteTransition | undefined;
-      if (transition !== undefined && transition !== "none" && transition !== "translate") {
-        throw new Error('{{sprite}} transition must be "none" or "translate"');
-      }
-      if (transition !== undefined) {
-        sprite.transition = transition;
-      }
-      const show = options.show;
-      if (show !== undefined && typeof show !== "boolean") {
-        throw new Error("{{sprite}} show must be a boolean");
-      }
+      const sprite: SpriteOptions = { asset: rawAsset, ...readTransform(options, "sprite") };
+      const show = readShow(options, "sprite");
       if (show !== undefined) {
         sprite.show = show;
       }
-
-      env.stageManager.sprite(name, sprite);
+      env.stageManager.createSprite(name, sprite);
+      return undefined;
+    },
+    /**
+     * Moves, resizes, restyles or shows/hides an existing named sprite. Renders nothing.
+     */
+    move({ args, options }, env) {
+      const name = args[0];
+      if (typeof name !== "string") {
+        throw new Error("{{move}} expects a sprite name");
+      }
+      const update: SpriteMoveOptions = { ...readTransform(options, "move") };
+      const show = readShow(options, "move");
+      if (show !== undefined) {
+        update.show = show;
+      }
+      env.stageManager.moveSprite(name, update);
+      return undefined;
+    },
+    /** Deletes a named sprite from the stage. Renders nothing. */
+    delete({ args }, env) {
+      const spriteName = args[0];
+      if (typeof spriteName !== "string") {
+        throw new Error("{{delete}} expects a sprite name");
+      }
+      env.stageManager.deleteSprite(spriteName);
+      return undefined;
+    },
+    /**
+     * Pauses the stage action queue for the given number of milliseconds. Does
+     * not delay rendering of the current section or the next page turn.
+     */
+    wait({ args, options }, env) {
+      const raw = args[0] !== undefined ? args[0] : options.duration;
+      if (typeof raw !== "number" || !Number.isFinite(raw) || raw < 0) {
+        throw new Error("{{wait}} expects a non-negative number of milliseconds");
+      }
+      env.stageManager.wait(raw);
       return undefined;
     },
   };

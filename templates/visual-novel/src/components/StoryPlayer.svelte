@@ -1,13 +1,10 @@
 <script lang="ts">
-  import type { Asset, Section, StoryDecision, StoryGenerator } from "../../../../src";
+  import type { Asset, Section, StoryDecision, StoryGenerator, StoryStep } from "../../../../src";
   import {
-    sameBackgroundAsset,
-    type Background,
     type BackgroundOptions,
-    type Sprite,
-    type Stage,
-    type StageResult,
-    type StageStep,
+    type SpriteOptions,
+    type SpriteTransform,
+    type StageAdapter,
     type StageStory,
   } from "../../../../src/plugins/stage";
   import "./FcInput.svelte";
@@ -25,34 +22,305 @@
   let { story }: Props = $props();
 
   /** The section on screen. No history is kept: every section replaces the previous one. */
-  let step: StageStep | null = $state(null);
+  let step: StoryStep | null = $state(null);
   /** True while the current section is waiting for the player. */
   let awaiting = $state(false);
 
-  /** Length of a background crossfade the story did not give a duration for, in milliseconds. */
+  /** Default lengths of transitions the story did not give a duration for, in milliseconds. */
   const BACKGROUND_FADE_MS = 600;
+  const SPRITE_TRANSITION_MS = 400;
 
-  /** One background layer. The newest one sits at the bottom; the ones above it fade out. */
   interface BackgroundLayer {
     id: number;
     asset: Asset;
-    /** Fading out to transparent; dropped once the animation has ended. */
-    fading: boolean;
-    /** The newest layer, until its image has loaded: the layers above wait for it. */
     pending: boolean;
-    /** Length of this layer's fade-out in milliseconds. */
     duration: number;
   }
 
-  /** Background layers, bottom first — the last one the story asked for is the one that stays. */
-  let layers: BackgroundLayer[] = $state([]);
-  let nextLayerId = 0;
+  /** The newest background; falls behind `previousBackground` while the old one fades out. */
+  let currentBackground: BackgroundLayer | null = $state(null);
+  /** The old background fading out on top, removed when its animation finishes. */
+  let previousBackground: BackgroundLayer | null = $state(null);
+  let currentBackgroundEl: HTMLImageElement | undefined = $state();
+  let previousBackgroundEl: HTMLImageElement | undefined = $state();
+  let nextBackgroundId = 0;
+  let animationController = new AbortController();
+
+  function bindAnimationToController(animation: Animation, onFinish?: () => void) {
+    const signal = animationController.signal;
+    const finish = () => {
+      animation.finish();
+      onFinish?.();
+    };
+    if (signal.aborted) {
+      finish();
+      return;
+    }
+    signal.addEventListener("abort", finish, { once: true });
+  }
+
+  function finishAnimationsOn(node: HTMLElement | undefined) {
+    if (!node) {
+      return;
+    }
+    for (const animation of node.getAnimations()) {
+      animation.finish();
+    }
+  }
+
+  function fadeBackgroundElement(node: HTMLImageElement, duration: number, onComplete: () => void) {
+    const animation = node.animate([{ opacity: 1 }, { opacity: 0 }], {
+      duration,
+      easing: "linear",
+      fill: "forwards",
+    });
+    let done = false;
+    const complete = () => {
+      if (done) {
+        return;
+      }
+      done = true;
+      onComplete();
+    };
+    animation.addEventListener("finish", complete, { once: true });
+    bindAnimationToController(animation, complete);
+  }
+
+  function fadePreviousBackground(duration: number) {
+    const layer = previousBackground;
+    const node = previousBackgroundEl;
+    if (!layer) {
+      return;
+    }
+    if (!node) {
+      previousBackground = null;
+      return;
+    }
+    fadeBackgroundElement(node, duration, () => {
+      if (previousBackground === layer) {
+        previousBackground = null;
+      }
+    });
+  }
+
+  function fadeCurrentBackground(duration: number) {
+    const layer = currentBackground;
+    const node = currentBackgroundEl;
+    if (!layer) {
+      return;
+    }
+    if (!node) {
+      currentBackground = null;
+      return;
+    }
+    fadeBackgroundElement(node, duration, () => {
+      if (currentBackground === layer) {
+        currentBackground = null;
+      }
+    });
+  }
+
+  /**
+   * Shows `asset` as the background, replacing what is on screen.
+   *
+   * Without a transition, or with `"none"`, the switch is instant. A crossfade
+   * places the new background underneath, fades the old background out over
+   * `duration` milliseconds, then removes it. The old background stays fully
+   * visible until the new image has loaded.
+   */
+  function setBackground(asset: Asset | null, options?: BackgroundOptions) {
+    const { transition, duration = BACKGROUND_FADE_MS } = options ?? {};
+
+    finishAnimationsOn(previousBackgroundEl);
+    finishAnimationsOn(currentBackgroundEl);
+
+    if (transition === undefined || transition === "none") {
+      previousBackground = null;
+      currentBackground = asset ? { id: ++nextBackgroundId, asset, pending: false, duration } : null;
+      return;
+    }
+
+    if (!asset) {
+      if (currentBackground?.pending) {
+        currentBackground = null;
+        fadePreviousBackground(duration);
+        return;
+      }
+      fadeCurrentBackground(duration);
+      return;
+    }
+
+    if (currentBackground?.pending) {
+      currentBackground = {
+        id: ++nextBackgroundId,
+        asset,
+        pending: previousBackground !== null,
+        duration,
+      };
+      return;
+    }
+
+    previousBackground = currentBackground;
+    currentBackground = {
+      id: ++nextBackgroundId,
+      asset,
+      pending: previousBackground !== null,
+      duration,
+    };
+  }
+
+  /** The new background has loaded: fade out the old one and remove it. */
+  function settleCurrentBackground(id: number) {
+    if (!currentBackground || currentBackground.id !== id || !currentBackground.pending) {
+      return;
+    }
+    currentBackground = { ...currentBackground, pending: false };
+    fadePreviousBackground(currentBackground.duration);
+  }
+
+  const SPRITE_SIZE_KEYS = ["width", "height", "left", "top", "right", "bottom"] as const;
+
+  /** One visible sprite, positioned and sized by its resolved transform. */
+  interface SpriteLayer {
+    name: string;
+    asset: Asset;
+    transform: SpriteTransform;
+  }
+
+  /** Sprites on screen, in creation order (later sprites on top). */
+  let sprites: SpriteLayer[] = $state([]);
+  const spriteElements = new Map<string, HTMLImageElement>();
+
+  function trackSprite(node: HTMLImageElement, name: string) {
+    spriteElements.set(name, node);
+    return {
+      destroy() {
+        if (spriteElements.get(name) === node) {
+          spriteElements.delete(name);
+        }
+      },
+    };
+  }
+
+  function sanitizeTransform(transform: SpriteTransform): SpriteTransform {
+    const result: SpriteTransform = {};
+    for (const key of SPRITE_SIZE_KEYS) {
+      const value = transform[key];
+      if (value !== undefined) {
+        result[key] = value;
+      }
+    }
+    if (transform.transition !== undefined) {
+      result.transition = transform.transition;
+    }
+    if (transform.duration !== undefined) {
+      result.duration = transform.duration;
+    }
+    return result;
+  }
+
+  function cssValue(value: number | string): string {
+    return typeof value === "number" ? `${value}px` : value;
+  }
+
+  function spriteStyle(sprite: SpriteTransform): string {
+    const declarations: string[] = [];
+    for (const key of SPRITE_SIZE_KEYS) {
+      const value = sprite[key];
+      if (value === undefined) {
+        continue;
+      }
+      declarations.push(`${key}: ${cssValue(value)}`);
+    }
+    return declarations.join("; ");
+  }
+
+  function spriteKeyframes(from: SpriteTransform, to: SpriteTransform): Keyframe[] | null {
+    const start: Keyframe = {};
+    const end: Keyframe = {};
+    let changed = false;
+    for (const key of SPRITE_SIZE_KEYS) {
+      const fromValue = from[key];
+      const toValue = to[key];
+      if (fromValue !== undefined && toValue !== undefined && fromValue !== toValue) {
+        start[key] = cssValue(fromValue);
+        end[key] = cssValue(toValue);
+        changed = true;
+      }
+    }
+    return changed ? [start, end] : null;
+  }
+
+  function finishSpriteAnimation(name: string) {
+    finishAnimationsOn(spriteElements.get(name));
+  }
+
+  function createSprite(name: string, options: SpriteOptions) {
+    finishSpriteAnimation(name);
+    const transform = sanitizeTransform(options);
+    const layer: SpriteLayer = { name, asset: options.asset, transform };
+    sprites = [...sprites.filter((sprite) => sprite.name !== name), layer];
+  }
+
+  function moveSprite(name: string, options: SpriteTransform) {
+    const existing = sprites.find((sprite) => sprite.name === name);
+    if (!existing) {
+      return;
+    }
+    const oldTransform = existing.transform;
+    const transform = sanitizeTransform(options);
+    const changed = SPRITE_SIZE_KEYS.some((key) => oldTransform[key] !== transform[key]);
+    const duration = transform.duration ?? SPRITE_TRANSITION_MS;
+    const node = spriteElements.get(name);
+
+    finishAnimationsOn(node);
+    sprites = sprites.map((sprite) => (sprite.name === name ? { ...sprite, transform } : sprite));
+
+    if (transform.transition !== "translate" || duration <= 0 || !changed || !node) {
+      return;
+    }
+    const keyframes = spriteKeyframes(oldTransform, transform);
+    if (!keyframes) {
+      return;
+    }
+    try {
+      const animation = node.animate(keyframes, { duration, easing: "ease" });
+      bindAnimationToController(animation);
+    } catch {
+      // Unsupported value interpolation: state is already at the target.
+    }
+  }
+
+  function deleteSprite(name: string) {
+    finishSpriteAnimation(name);
+    sprites = sprites.filter((sprite) => sprite.name !== name);
+  }
+
+  /** The host adapter the stage plugin drives with procedural actions. */
+  function createStageAdapter(): StageAdapter {
+    return {
+      finishAnimations() {
+        animationController.abort();
+        animationController = new AbortController();
+      },
+      start() {
+        animationController = new AbortController();
+        currentBackground = null;
+        previousBackground = null;
+        sprites = [];
+      },
+      setBackground,
+      createSprite,
+      moveSprite,
+      deleteSprite,
+    };
+  }
 
   let formRef: HTMLFormElement | null = $state(null);
 
   /** The play generator of the current run, tagged with the epoch that started it. */
   let current: {
-    gen: StoryGenerator<StageStep, StageResult>;
+    gen: StoryGenerator<StoryStep>;
     token: number;
   } | null = null;
   /** Bumped on every start/stop so results from a superseded run are dropped. */
@@ -81,102 +349,6 @@
     await teardown();
   }
 
-  /**
-   * Shows `asset` as the background, replacing what is on screen.
-   *
-   * Without a transition, or with `"none"`, the switch is instant. A crossfade
-   * puts the new background underneath and fades everything above it out over
-   * `duration` milliseconds, so the old background stays fully visible until
-   * the new one has loaded.
-   */
-  function setBackground(asset: Asset | null, options?: BackgroundOptions) {
-    const { transition, duration = BACKGROUND_FADE_MS } = options ?? {};
-
-    if (transition === undefined || transition === "none") {
-      layers = asset ? [{ id: nextLayerId++, asset, fading: false, pending: false, duration }] : [];
-      return;
-    }
-
-    if (!asset) {
-      // Nothing to wait for: what is on screen fades out to nothing.
-      layers = layers.map((layer) => ({ ...layer, fading: true, duration }));
-      return;
-    }
-
-    layers = [{ id: nextLayerId++, asset, fading: false, pending: true, duration }, ...layers];
-  }
-
-  const SPRITE_LENGTH_KEYS = ["width", "height", "left", "top", "right", "bottom"] as const;
-
-  /** One visible sprite, with its position and size resolved to CSS values. */
-  interface SpriteLayer {
-    name: string;
-    asset: Asset;
-    style: string;
-    translate: boolean;
-  }
-
-  /** Sprites from the last applied stage snapshot, in stage order (later sprites on top). */
-  let sprites: SpriteLayer[] = $state([]);
-
-  function spriteStyle(sprite: Sprite): string {
-    const declarations: string[] = [];
-    for (const key of SPRITE_LENGTH_KEYS) {
-      const value = sprite[key];
-      if (value === undefined) {
-        continue;
-      }
-      declarations.push(`${key}: ${typeof value === "number" ? `${value}px` : value}`);
-    }
-    return declarations.join("; ");
-  }
-
-  /** Replaces the sprites on screen with the ones from a stage snapshot. */
-  function applySprites(next: Record<string, Sprite> | undefined) {
-    const layers: SpriteLayer[] = [];
-    for (const [name, sprite] of Object.entries(next ?? {})) {
-      if (sprite.asset === null || sprite.asset === undefined || sprite.show === false) {
-        continue;
-      }
-      layers.push({
-        name,
-        asset: sprite.asset,
-        style: spriteStyle(sprite),
-        translate: sprite.transition === "translate",
-      });
-    }
-    sprites = layers;
-  }
-
-  /** The background from the last applied stage snapshot. */
-  let appliedBackground: Background | undefined;
-
-  /** Applies the background and sprites of a stage snapshot. */
-  function applyStage(stage: Stage) {
-    const next = stage.background;
-    const unchanged = sameBackgroundAsset(appliedBackground, next);
-    appliedBackground = next;
-    if (!unchanged) {
-      setBackground(next?.asset ?? null, next);
-    }
-    applySprites(stage.sprites);
-  }
-
-  /** The bottom layer has loaded (or failed to): every layer above it fades out. */
-  function settleLayer(id: number) {
-    const below = layers[0];
-    if (below?.id !== id) {
-      return; // A newer background arrived in the meantime; that one decides.
-    }
-    layers = layers.map((layer, index) =>
-      index === 0 ? { ...layer, pending: false } : { ...layer, fading: true, duration: below.duration },
-    );
-  }
-
-  function dropLayer(id: number) {
-    layers = layers.filter((layer) => layer.id !== id);
-  }
-
   async function start() {
     const token = ++epoch;
     await teardown();
@@ -186,12 +358,10 @@
     }
 
     step = null;
-    layers = [];
-    sprites = [];
-    appliedBackground = undefined;
 
     const session = story.session();
-    const gen = session.play({ adapter: "html", helpers: customHelpers });
+    const stageAdapter = createStageAdapter();
+    const gen = session.play({ adapter: "html", helpers: customHelpers, env: { stageAdapter } });
     current = { gen, token };
     await advance(token);
   }
@@ -226,7 +396,6 @@
         }
 
         step = result.value;
-        applyStage(result.value.stage);
         awaiting = true;
         return; // The form submission drives the next step.
       }
@@ -234,9 +403,6 @@
       if (current !== run) {
         return; // Superseded by a newer run.
       }
-
-      // Apply changes made by the final onLeave hooks before the story goes inert.
-      applyStage(result.value.stage);
 
       // The story is over: the last section stays on screen, inert.
       current = null;
@@ -327,23 +493,33 @@
 <!-- svelte-ignore a11y_no_static_element_interactions -->
 <!-- svelte-ignore a11y_click_events_have_key_events -->
 <div class="fixed inset-0 overflow-hidden {clickable ? 'cursor-pointer' : ''}" onclick={handlePlayerClick}>
-  {#each layers as layer (layer.id)}
+  {#if currentBackground}
     <img
-      class="background absolute inset-0 h-full w-full object-cover {layer.fading ? 'fade-out' : ''}"
-      style="animation-duration: {layer.duration}ms"
-      src={layer.asset.url}
+      class="background absolute inset-0 h-full w-full object-cover"
+      bind:this={currentBackgroundEl}
+      src={currentBackground.asset.url}
       alt=""
       aria-hidden="true"
       draggable="false"
-      onload={() => settleLayer(layer.id)}
-      onerror={() => settleLayer(layer.id)}
-      onanimationend={() => dropLayer(layer.id)}
+      onload={() => settleCurrentBackground(currentBackground!.id)}
+      onerror={() => settleCurrentBackground(currentBackground!.id)}
     />
-  {/each}
+  {/if}
+  {#if previousBackground}
+    <img
+      class="background absolute inset-0 h-full w-full object-cover"
+      bind:this={previousBackgroundEl}
+      src={previousBackground.asset.url}
+      alt=""
+      aria-hidden="true"
+      draggable="false"
+    />
+  {/if}
   {#each sprites as sprite (sprite.name)}
     <img
-      class="sprite {sprite.translate ? 'translate' : ''}"
-      style={sprite.style}
+      class="sprite"
+      style={spriteStyle(sprite.transform)}
+      use:trackSprite={sprite.name}
       src={sprite.asset.url}
       alt=""
       aria-hidden="true"

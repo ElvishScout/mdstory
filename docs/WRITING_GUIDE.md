@@ -274,7 +274,7 @@ You have {{total}} gold coins.
 
 `{{eval}}` takes one string and evaluates it as a JavaScript expression against the render context: every scope variable is in reach by name, with the assets underneath. The context is read-only, so an expression cannot assign to a scope variable, and an unknown name throws a `ReferenceError`. The value is the helper's value: `{{eval "a + b"}}` renders the sum and `{{set total=(eval "a + b")}}` writes it. Handlebars resolves every argument of a tag before its helper runs, so an expression reads the context as it was when its own tag started: a value written by an earlier `{{set}}` tag is visible, one written by the same tag is not. Split such a dependency into two tags: `{{set a=1}}{{set b=(eval "a + 1")}}`.
 
-A host can register extra helpers. The page templates add `{{embed}}`; the visual-novel template also adds `{{#preset}}`, `{{stage}}`, `{{background}}` and `{{sprite}}`. A story declares its own helpers in a `<script>` block (§2.3).
+A host can register extra helpers. The page templates add `{{embed}}`; the visual-novel template also adds `{{#preset}}`, `{{stage}}`, `{{background}}`, `{{sprite}}`, `{{move}}`, `{{delete}}` and `{{wait}}`. A story declares its own helpers in a `<script>` block (§2.3).
 
 ### 7.4 Markdown
 
