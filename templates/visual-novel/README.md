@@ -259,7 +259,7 @@ const { story } = await useInjected();
 const injectedStory = story.use(stagePlugin());
 ```
 
-`StageStory` 是 `Story` 的类型别名，应用插件后的 play 接口不变。`StoryPlayer` 接收 `StageStory` 并实现 `StageAdapter`：它用 Svelte 状态保存画面上的背景与立绘，通过 Web Animations API（`element.animate()` 与 `finish()`）驱动背景渐变与立绘过渡。播放器只维护一个 `animationController`，每个动画创建时绑定到当前 controller；调用 `finishAnimations()` 会触发 controller，使已绑定的动画全部 `finish()`，并换用新的 controller 接收后续动画。替换背景，以及重建、移动或删除立绘时，先用 `element.getAnimations()` 将元素上的旧动画 `finish()`。
+`StageStory` 是 `Story` 的类型别名，应用插件后的 play 接口不变。`StoryPlayer` 接收 `StageStory` 并负责播放流程、翻页交互与文本表单；舞台渲染与 `StageAdapter` 实现在 `Stage.svelte` 中，当前 section 的文字框、HTML 处理与表单提交由 `TextPanel.svelte` 负责。
 
 ## 本地开发
 
@@ -293,9 +293,12 @@ templates/visual-novel/
 │   ├── main.ts             # 挂载应用
 │   ├── App.svelte          # 顶层：调用 useInjected() 并挂载播放器
 │   ├── components/
-│   │   ├── StoryPlayer.svelte  # 单节渲染、翻页交互与舞台适配器
+│   │   ├── StoryPlayer.svelte  # 播放流程、翻页交互与文本/舞台组合
+│   │   ├── Stage.svelte        # 背景与立绘渲染及 StageAdapter 实现
+│   │   ├── TextPanel.svelte    # 当前 section 的文字框与表单提交
 │   │   └── FcInput.svelte      # <fc-input> 自定义元素
 │   ├── lib/
+│   │   ├── animations.ts   # 动画管理
 │   │   ├── helpers.ts      # 本模板额外的 Handlebars helper（{{embed}}）
 │   │   └── utils.ts        # HTML 处理工具
 │   ├── assets/icons/       # 组件用到的图标

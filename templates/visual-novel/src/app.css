@@ -125,7 +125,7 @@
 }
 
 /* Background crossfades and sprite translation are animated in JS by
-   StoryPlayer so page turns can jump transitions to their final state. */
+   Stage.svelte so page turns can jump transitions to their final state. */
 
 /* Sprites are decoration too: clicks pass through them to the player, and they
    cannot be dragged. Position and size come from the inline style. */
