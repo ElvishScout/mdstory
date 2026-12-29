@@ -139,6 +139,29 @@
   }
 }
 
+/* Sprites are decoration too: clicks pass through them to the player, and they
+   cannot be dragged. Position and size come from the inline style. */
+.sprite {
+  position: absolute;
+  max-width: none;
+  pointer-events: none;
+  user-select: none;
+  -webkit-user-drag: none;
+}
+
+/* With `transition="translate"`, changes to position and size glide to their
+   new values (for instance when a child section moves a sprite or restores
+   the outer position on leave). */
+.sprite.translate {
+  transition:
+    left 400ms ease,
+    top 400ms ease,
+    right 400ms ease,
+    bottom 400ms ease,
+    width 400ms ease,
+    height 400ms ease;
+}
+
 /* The body fades in whenever a new section is shown. */
 .page {
   animation: scene-fade-in 200ms ease-out;
@@ -152,5 +175,9 @@
   .page,
   .continue-hint {
     animation: none;
+  }
+
+  .sprite.translate {
+    transition: none;
   }
 }

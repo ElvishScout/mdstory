@@ -122,6 +122,34 @@ npx mdstory build story.md -t visual-novel
 - `duration` 必须是正的有限毫秒数，并且必须搭配 `transition="fade"`，否则抛错；不传时默认 600 毫秒。
 - 渐变时新背景位于旧背景下方，旧背景逐渐变透明；新背景加载完成之前，旧背景保持不透明，不会闪出空白。
 
+### `{{sprite}}`
+
+在舞台上放置、更新或隐藏具名立绘：传入 Asset 时设置图片，其余属性按需覆盖。helper 本身不渲染任何内容，默认模板与 CLI 都不提供该 helper。
+
+```markdown
+{{sprite "hero" hero left="20%" bottom=0 height="80%" transition="translate"}}
+
+{{sprite "hero" left="55%"}}
+
+{{sprite "hero" show=false}}
+
+{{sprite "hero" null}}
+```
+
+| 参数                                                     | 说明                                                                        |
+| -------------------------------------------------------- | --------------------------------------------------------------------------- |
+| 第一个位置参数                                           | 立绘名称，字符串                                                            |
+| 第二个位置参数 / `asset`                                 | scope 中的 Asset 对象，或 `null`；`asset` 选项优先于位置参数                |
+| `width` / `height` / `left` / `top` / `right` / `bottom` | 尺寸与位置；数字按 CSS 像素（px），字符串原样作为 CSS 值（如 `"20%"`）      |
+| `show`                                                   | 是否显示，默认 `true`；`false` 时不渲染                                     |
+| `transition`                                             | 位置与尺寸变化的过渡动画：`"translate"` 平滑过渡；`"none"` 或不传则立即变化 |
+
+- 立绘位于背景之上、文字框之下，不接收指针事件，不能拖动；同一舞台中按名称出现顺序叠放，后出现的在上。
+- 同名立绘在同一个舞台层内按字段合并：后续 `{{sprite}}` 只覆盖显式传入的字段。舞台快照跨层按名称合并，子 section 修改同名立绘只影响该子 section，离开后恢复外层；重新开始播放时清空。
+- 传入 `null` 作为资源会清除该立绘的图片，不再显示；`show=false` 隐藏立绘但保留已设置的图片与位置尺寸，之后 `show=true` 会恢复显示。
+- `transition="translate"` 会在位置或尺寸字段变化时（包括离开子 section 恢复外层值时）以 400 毫秒缓动过渡；显示与隐藏立即生效。
+- 立绘名称不能是保留字（如 `__proto__`、`constructor`、`prototype`）；参数类型错误、未知 `transition` 或非有限数字都会抛错。
+
 ## 故事与选项
 
 模板通过 `useInjected()` 获取要播放的故事，并在挂载播放器前应用舞台插件：
@@ -143,7 +171,7 @@ npm install
 npm run dev
 ```
 
-`vite.config.ts` 将 `placeholder.md` 解析为开发模式下的故事来源；构建产物使用同一套模板代码。占位故事演示了分页、输入与 `{{background}}`（三张背景是写在 frontmatter `assets` 里的内联 SVG）。
+`vite.config.ts` 将 `placeholder.md` 解析为开发模式下的故事来源；构建产物使用同一套模板代码。占位故事演示了分页、输入、`{{background}}` 与 `{{sprite}}`（背景和立绘是写在 frontmatter `assets` 里的内联 SVG）。
 
 修改 `placeholder.md` 或 `src/` 下的源码时，Vite 会热更新。
 
@@ -175,6 +203,6 @@ templates/visual-novel/
 └── vite.config.ts          # 解析 placeholder.md 作为 dev 故事来源，打包为单文件
 ```
 
-舞台、预设、背景与对应 helper 封装在项目根目录的 `src/plugins/stage/` 中，由 `stagePlugin()` 注入到故事。
+舞台、预设、背景、立绘与对应 helper 封装在项目根目录的 `src/plugins/stage/` 中，由 `stagePlugin()` 注入到故事。
 
 关于 MdStory 的故事语法与 CLI 用法，请参阅[项目根目录的文档](../../README.zh-CN.md)。

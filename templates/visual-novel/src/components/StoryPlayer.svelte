@@ -4,6 +4,7 @@
     sameBackgroundAsset,
     type Background,
     type BackgroundOptions,
+    type Sprite,
     type Stage,
     type StageResult,
     type StageStep,
@@ -105,18 +106,60 @@
     layers = [{ id: nextLayerId++, asset, fading: false, pending: true, duration }, ...layers];
   }
 
+  const SPRITE_LENGTH_KEYS = ["width", "height", "left", "top", "right", "bottom"] as const;
+
+  /** One visible sprite, with its position and size resolved to CSS values. */
+  interface SpriteLayer {
+    name: string;
+    asset: Asset;
+    style: string;
+    translate: boolean;
+  }
+
+  /** Sprites from the last applied stage snapshot, in stage order (later sprites on top). */
+  let sprites: SpriteLayer[] = $state([]);
+
+  function spriteStyle(sprite: Sprite): string {
+    const declarations: string[] = [];
+    for (const key of SPRITE_LENGTH_KEYS) {
+      const value = sprite[key];
+      if (value === undefined) {
+        continue;
+      }
+      declarations.push(`${key}: ${typeof value === "number" ? `${value}px` : value}`);
+    }
+    return declarations.join("; ");
+  }
+
+  /** Replaces the sprites on screen with the ones from a stage snapshot. */
+  function applySprites(next: Record<string, Sprite> | undefined) {
+    const layers: SpriteLayer[] = [];
+    for (const [name, sprite] of Object.entries(next ?? {})) {
+      if (sprite.asset === null || sprite.asset === undefined || sprite.show === false) {
+        continue;
+      }
+      layers.push({
+        name,
+        asset: sprite.asset,
+        style: spriteStyle(sprite),
+        translate: sprite.transition === "translate",
+      });
+    }
+    sprites = layers;
+  }
+
   /** The background from the last applied stage snapshot. */
   let appliedBackground: Background | undefined;
 
-  /** Applies the background of a stage snapshot, leaving layers alone while the asset has not changed. */
+  /** Applies the background and sprites of a stage snapshot. */
   function applyStage(stage: Stage) {
     const next = stage.background;
     const unchanged = sameBackgroundAsset(appliedBackground, next);
     appliedBackground = next;
-    if (unchanged) {
-      return;
+    if (!unchanged) {
+      setBackground(next?.asset ?? null, next);
     }
-    setBackground(next?.asset ?? null, next);
+    applySprites(stage.sprites);
   }
 
   /** The bottom layer has loaded (or failed to): every layer above it fades out. */
@@ -144,6 +187,7 @@
 
     step = null;
     layers = [];
+    sprites = [];
     appliedBackground = undefined;
 
     const session = story.session();
@@ -294,6 +338,17 @@
       onload={() => settleLayer(layer.id)}
       onerror={() => settleLayer(layer.id)}
       onanimationend={() => dropLayer(layer.id)}
+    />
+  {/each}
+  {#each sprites as sprite (sprite.name)}
+    <img
+      class="sprite {sprite.translate ? 'translate' : ''}"
+      style={sprite.style}
+      src={sprite.asset.url}
+      alt=""
+      aria-hidden="true"
+      draggable="false"
+      data-sprite={sprite.name}
     />
   {/each}
   <!-- The lower half of the page holds the text: the box rests on a fixed bottom
