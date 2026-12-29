@@ -63,7 +63,7 @@ async function play(body: string, adapter?: StageAdapter) {
   const story = await makeStory(body);
   const session = story.session();
   const steps: StoryStep[] = [];
-  const gen = session.play({ adapter: "html", env: { stageAdapter } });
+  const gen = session.play({ adapter: "html", stageAdapter });
 
   let result = await gen.next();
   while (!result.done) {
@@ -163,7 +163,7 @@ scene text`);
 scene text`);
     const gen = story
       .session()
-      .play({ adapter: "html", env: { stageAdapter: adapter } });
+      .play({ adapter: "html", stageAdapter: adapter });
     await gen.next(); // root
     const scene = await gen.next({ type: "continue" });
     expect(scene.done).toBe(false);
@@ -212,7 +212,7 @@ scene text`);
 scene text`);
     const gen = story
       .session()
-      .play({ adapter: "html", env: { stageAdapter: adapter } });
+      .play({ adapter: "html", stageAdapter: adapter });
     await gen.next(); // root
     const scene = await gen.next({ type: "continue" });
     expect(scene.done).toBe(false);
@@ -255,7 +255,7 @@ scene text`);
 scene text`);
     const gen = story
       .session()
-      .play({ adapter: "html", env: { stageAdapter: adapter } });
+      .play({ adapter: "html", stageAdapter: adapter });
     await gen.next(); // root
     const scene = await gen.next({ type: "continue" });
     expect(scene.done).toBe(false);
@@ -306,7 +306,7 @@ first text
 second text`);
     const gen = story
       .session()
-      .play({ adapter: "html", env: { stageAdapter: adapter } });
+      .play({ adapter: "html", stageAdapter: adapter });
     await gen.next(); // root
     await gen.next({ type: "continue" }); // first
     await delay(10);
@@ -367,7 +367,7 @@ second text`);
 scene text`);
     const gen = story
       .session()
-      .play({ adapter: "html", env: { stageAdapter: adapter } });
+      .play({ adapter: "html", stageAdapter: adapter });
     await gen.next(); // root
     const scene = await gen.next({ type: "continue" });
     expect(scene.done).toBe(false);
@@ -465,7 +465,7 @@ one text
 two text`);
     const gen = story
       .session()
-      .play({ adapter: "html", env: { stageAdapter: adapter } });
+      .play({ adapter: "html", stageAdapter: adapter });
     await gen.next(); // root
     await gen.next({ type: "continue" }); // parent
     await delay(5);
@@ -512,7 +512,7 @@ two text`);
 scene text`);
     const gen = story
       .session()
-      .play({ adapter: "html", env: { stageAdapter: adapter } });
+      .play({ adapter: "html", stageAdapter: adapter });
     await gen.next(); // root
     await gen.next({ type: "continue" }); // scene
     await delay(5);
@@ -552,7 +552,7 @@ scene text`);
 
 scene text`);
     const session = story.session();
-    const gen = session.play({ adapter: "html", env: { stageAdapter: adapter } });
+    const gen = session.play({ adapter: "html", stageAdapter: adapter });
 
     const root = await gen.next();
     expect(root.done).toBe(false);
@@ -620,7 +620,7 @@ other text`);
 
 scene text`);
     const session = story.session();
-    const gen = session.play({ adapter: "html", env: { stageAdapter: adapter } });
+    const gen = session.play({ adapter: "html", stageAdapter: adapter });
 
     const root = await gen.next();
     expect(root.done).toBe(false);
@@ -791,12 +791,24 @@ scene text`);
     }
   });
 
-  it("requires a host stage adapter", async () => {
+  it("requires a host stage adapter play option", async () => {
     const story = await makeStory(`\
 # Scene {#scene}
 
 scene text`);
+    // @ts-expect-error stageAdapter is required in play options.
     const gen = story.session().play({ adapter: "html" });
+    await expect(gen.next()).rejects.toThrow(/stageAdapter/);
+  });
+
+  it("ignores stageAdapter passed through env", async () => {
+    const story = await makeStory(`\
+# Scene {#scene}
+
+scene text`);
+    const { adapter } = createMockAdapter();
+    // @ts-expect-error stageAdapter must be passed in play options, not env.
+    const gen = story.session().play({ adapter: "html", env: { stageAdapter: adapter } });
     await expect(gen.next()).rejects.toThrow(/stageAdapter/);
   });
 
@@ -816,7 +828,7 @@ first text
 second text`);
     const session = story.session();
     const { adapter } = createMockAdapter();
-    const gen = session.play({ adapter: "html", env: { stageAdapter: adapter } });
+    const gen = session.play({ adapter: "html", stageAdapter: adapter });
     await gen.next(); // root
     const first = await gen.next({ type: "continue" });
     expect(first.done).toBe(false);
@@ -870,7 +882,7 @@ first text
 second text`);
     const gen = story
       .session()
-      .play({ adapter: "html", env: { stageAdapter: adapter } });
+      .play({ adapter: "html", stageAdapter: adapter });
     await gen.next(); // root
     await gen.next({ type: "continue" }); // first
     const second = await gen.next({ type: "continue" });
@@ -903,7 +915,7 @@ second text`);
 scene text`);
     const gen = story
       .session()
-      .play({ adapter: "html", env: { stageAdapter: adapter } });
+      .play({ adapter: "html", stageAdapter: adapter });
     await gen.next(); // root
     const scene = await gen.next({ type: "continue" });
     expect(scene.done).toBe(false);
@@ -923,7 +935,7 @@ parent text
 child text`);
     const first = createMockAdapter();
     const session1 = story.session();
-    const gen1 = session1.play({ adapter: "html", env: { stageAdapter: first.adapter } });
+    const gen1 = session1.play({ adapter: "html", stageAdapter: first.adapter });
     await gen1.next(); // root
     await gen1.next({ type: "continue" }); // parent
     const child = await gen1.next({ type: "continue" }); // child
@@ -933,7 +945,7 @@ child text`);
 
     const second = createMockAdapter();
     const session2 = story.session(saved);
-    const gen2 = session2.play({ adapter: "html", env: { stageAdapter: second.adapter } });
+    const gen2 = session2.play({ adapter: "html", stageAdapter: second.adapter });
     const restored = await gen2.next();
     expect(restored.done).toBe(false);
     if (!restored.done) {
@@ -968,7 +980,7 @@ child text
 `);
     const first = createMockAdapter();
     const session1 = story.session();
-    const gen1 = session1.play({ adapter: "html", env: { stageAdapter: first.adapter } });
+    const gen1 = session1.play({ adapter: "html", stageAdapter: first.adapter });
     await gen1.next(); // root
     const scene = await gen1.next({ type: "continue" });
     expect(scene.done).toBe(false);
@@ -979,7 +991,7 @@ child text
 
     const second = createMockAdapter();
     const session2 = story.session(saved);
-    const gen2 = session2.play({ adapter: "html", env: { stageAdapter: second.adapter } });
+    const gen2 = session2.play({ adapter: "html", stageAdapter: second.adapter });
     const restored = await gen2.next();
     expect(restored.done).toBe(false);
     if (!restored.done) {

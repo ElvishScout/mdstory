@@ -1,28 +1,41 @@
 import type { HelperMap } from "../../core/adapter.js";
 import type { Env } from "../../core/definitions.js";
 import type { Plugin } from "../../core/plugin.js";
-import type { PlayOptions, StoryGenerator, StoryStep } from "../../core/session.js";
+import type {
+  PlayOptions,
+  StoryGenerator,
+  StorySession,
+  StorySessionSavedData,
+  StoryStep,
+} from "../../core/session.js";
 import type { Story } from "../../core/story.js";
 import { useHelpers } from "./helpers.js";
 import { StageManager } from "./manager.js";
 import type { StageAdapter } from "./manager.js";
 
-/** The environment the host provides to the stage plugin. */
-export interface StageHostEnv extends Env {
+/** Options for playing a story with the stage plugin. */
+export interface StagePlayOptions<E extends Env = Env> extends PlayOptions<E> {
   /** Host-owned stage adapter that carries out stage actions. */
   stageAdapter: StageAdapter;
 }
 
 /** The environment a story gets from the stage plugin. */
-export type StageEnv = StageHostEnv & {
+export interface StageEnv extends Env {
   stageManager: StageManager;
-};
+}
 
-/** A story with the stage plugin applied (the play interface itself is unchanged). */
-export type StageStory = Story;
+/** A play session whose play loop requires a stage adapter. */
+export interface StageSession extends StorySession {
+  play<E extends Env = Env>(options: StagePlayOptions<E>): StoryGenerator<StoryStep>;
+}
 
-function resolveAdapter(env: Env | undefined): StageAdapter {
-  const adapter = (env as { stageAdapter?: unknown } | undefined)?.stageAdapter;
+/** A story with the stage plugin applied. */
+export interface StageStory extends Story {
+  session(savedData?: StorySessionSavedData): StageSession;
+  play<E extends Env = Env>(options: StagePlayOptions<E>): StoryGenerator<StoryStep>;
+}
+
+function resolveAdapter(adapter: unknown): StageAdapter {
   if (
     typeof adapter !== "object" ||
     adapter === null ||
@@ -32,7 +45,7 @@ function resolveAdapter(env: Env | undefined): StageAdapter {
     typeof (adapter as StageAdapter).deleteSprite !== "function"
   ) {
     throw new Error(
-      "Stage plugin requires a host adapter implementing setBackground, createSprite, moveSprite and deleteSprite — pass it as env.stageAdapter.",
+      "Stage plugin requires a host adapter implementing setBackground, createSprite, moveSprite and deleteSprite — pass it as the stageAdapter play option.",
     );
   }
   return adapter as StageAdapter;
@@ -40,9 +53,10 @@ function resolveAdapter(env: Env | undefined): StageAdapter {
 
 /**
  * Adds procedural stage helpers to a story. The host provides a
- * {@link StageAdapter} through `env.stageAdapter`; stage helpers append actions
- * to a per-play queue that the plugin executes sequentially against the
- * adapter. The adapter also receives lifecycle callbacks around the play loop.
+ * {@link StageAdapter} through the `stageAdapter` play option; stage helpers
+ * append actions to a per-play queue that the plugin executes sequentially
+ * against the adapter. The adapter also receives lifecycle callbacks around
+ * the play loop.
  */
 export function stagePlugin(): Plugin<StageStory> {
   return {
@@ -56,7 +70,7 @@ export function stagePlugin(): Plugin<StageStory> {
         session.play = async function* <E extends Env = Env>(
           playOptions: PlayOptions<E>,
         ): StoryGenerator<StoryStep> {
-          const adapter = resolveAdapter(playOptions.env);
+          const adapter = resolveAdapter((playOptions as Partial<StagePlayOptions>).stageAdapter);
           const stageManager = new StageManager(session, adapter);
 
           const mergedOptions: PlayOptions = {

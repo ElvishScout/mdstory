@@ -216,7 +216,7 @@ npx mdstory build story.md -t visual-novel
 
 ## 宿主适配器与生命周期
 
-宿主实现 `StageAdapter`，通过 `session.play()` 的 `env.stageAdapter` 传入：
+宿主实现 `StageAdapter`，通过 `session.play()` 的 `stageAdapter` 选项传入：
 
 ```ts
 const stageAdapter = {
@@ -243,7 +243,7 @@ const stageAdapter = {
   },
 };
 
-session.play({ adapter: "html", env: { stageAdapter } });
+session.play({ adapter: "html", stageAdapter });
 ```
 
 `finishAnimations`、`start` 与 `stop` 是可选回调；`{{wait}}` 在重放内部计时，不经过适配器。`finishAnimations` 用于立即结束当前动画，停止播放时也会调用。`start` 在播放循环开始、任何动作执行之前调用。`stop` 在播放结束或停止时调用；此时管理器已中止重放并用 `deleteSprite` 清理剩余的可见立绘。
@@ -259,7 +259,7 @@ const { story } = await useInjected();
 const injectedStory = story.use(stagePlugin());
 ```
 
-`StageStory` 是 `Story` 的类型别名，应用插件后的 play 接口不变。`StoryPlayer` 接收 `StageStory` 并负责播放流程、翻页交互与文本表单；舞台渲染与 `StageAdapter` 实现在 `Stage.svelte` 中，当前 section 的文字框、HTML 处理与表单提交由 `TextPanel.svelte` 负责。
+`StageStory` 在 `Story` 的基础上把 `play()` 与 `session().play()` 的选项类型收窄为 `StagePlayOptions`，要求在选项中传入 `stageAdapter`。`StoryPlayer` 接收 `StageStory` 并负责播放流程、翻页交互与文本表单；舞台渲染与 `StageAdapter` 实现在 `Stage.svelte` 中，当前 section 的文字框、HTML 处理与表单提交由 `TextPanel.svelte` 负责。
 
 ## 本地开发
 
@@ -306,6 +306,6 @@ templates/visual-novel/
 └── vite.config.ts          # 解析 placeholder.md 作为 dev 故事来源，打包为单文件
 ```
 
-舞台、预设、背景、立绘与对应 helper 封装在项目根目录的 `src/plugins/stage/` 中，由 `stagePlugin()` 注入到故事；宿主通过 `session.play()` 的 `env.stageAdapter` 传入舞台适配器。
+舞台、预设、背景、立绘与对应 helper 封装在项目根目录的 `src/plugins/stage/` 中，由 `stagePlugin()` 注入到故事；宿主通过 `session.play()` 的 `stageAdapter` 选项传入舞台适配器。
 
 关于 MdStory 的故事语法与 CLI 用法，请参阅[项目根目录的文档](../../README.zh-CN.md)。

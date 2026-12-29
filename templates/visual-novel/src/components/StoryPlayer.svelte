@@ -71,7 +71,7 @@
     const gen = session.play({
       adapter: "html",
       helpers: customHelpers,
-      env: { stageAdapter: stage.createAdapter() },
+      stageAdapter: stage.createAdapter(),
     });
     current = { gen, token };
     await advance(token);
