@@ -321,4 +321,121 @@ copy text`);
     expect(sameBackgroundAsset({ asset: dawn }, { asset: night })).toBe(false);
     expect(sameBackgroundAsset({ asset: null }, { asset: night })).toBe(false);
   });
+
+  it("places and updates sprites through the sprite helper", async () => {
+    const { snapshots } = await play(`\
+# Scene {#scene}
+
+{{stage}}
+{{sprite "hero" dawn left=10 top="20%" width=200 show=true transition="translate"}}
+
+scene text`);
+
+    expect(snapshots[1].stage.sprites?.hero).toMatchObject({
+      asset: { url: "https://example.com/dawn.png" },
+      left: 10,
+      top: "20%",
+      width: 200,
+      show: true,
+      transition: "translate",
+    });
+  });
+
+  it("merges sprites per name across stage layers", async () => {
+    const { snapshots } = await play(`\
+# Outer {#outer}
+
+{{stage}}
+{{sprite "hero" dawn left=10}}
+{{sprite "friend" dawn top=20}}
+
+outer text
+
+## Inner {#inner}
+
+{{sprite "hero" dawn left=100 show=false}}
+{{sprite "scenery" asset=night bottom=0}}
+
+inner text
+
+## Restored {#restored}
+
+restored text`);
+
+    expect(snapshots[1].stage.sprites?.hero).toMatchObject({ left: 10 });
+    expect(snapshots[1].stage.sprites?.hero).not.toHaveProperty("top");
+    expect(snapshots[1].stage.sprites?.friend).toMatchObject({ top: 20 });
+    expect(snapshots[2].stage.sprites?.hero).toMatchObject({
+      left: 100,
+      show: false,
+      asset: { url: "https://example.com/dawn.png" },
+    });
+    expect(snapshots[2].stage.sprites?.friend).toMatchObject({ top: 20 });
+    expect(snapshots[2].stage.sprites?.scenery).toMatchObject({
+      bottom: 0,
+      asset: { url: "https://example.com/night.png" },
+    });
+    expect(snapshots[3].stage.sprites?.hero).toMatchObject({ left: 10 });
+    expect(snapshots[3].stage.sprites?.scenery).toBeUndefined();
+  });
+
+  it("supports sprites in presets and isolates inherited sprites", async () => {
+    const { snapshots } = await play(`\
+{{#preset "day"}}
+{{sprite "hero" dawn left=10}}
+{{/preset}}
+
+# Outer {#outer}
+
+{{stage use="day"}}
+
+outer text
+
+# Isolated {#isolated}
+
+{{stage isolated=true}}
+{{sprite "hero" night left=20}}
+
+isolated text`);
+
+    expect(snapshots[1].stage.sprites?.hero).toMatchObject({
+      left: 10,
+      asset: { url: "https://example.com/dawn.png" },
+    });
+    expect(snapshots[2].stage.sprites?.hero).toMatchObject({
+      left: 20,
+      asset: { url: "https://example.com/night.png" },
+    });
+  });
+
+  it("rejects dangerous sprite names without polluting Object.prototype", async () => {
+    const story = await makeStory("");
+    const manager = new StageManager(story.session());
+    const prototype = Object.prototype as Record<string, any>;
+    const asset = { url: "https://example.com/dawn.png" };
+
+    try {
+      for (const name of ["__proto__", "constructor", "prototype"]) {
+        expect(() => manager.sprite(name, { asset }), name).toThrow(`Sprite name is reserved: ${name}`);
+      }
+      expect(prototype.asset).toBeUndefined();
+      expect(prototype.sprites).toBeUndefined();
+    } finally {
+      delete prototype.asset;
+      delete prototype.sprites;
+    }
+  });
+
+  it("rejects invalid sprite helper arguments", async () => {
+    const cases = [
+      `{{sprite}}`,
+      `{{sprite "hero" 123}}`,
+      `{{sprite "hero" dawn transition="fade"}}`,
+      `{{sprite "hero" dawn show="yes"}}`,
+      `{{sprite "hero" dawn width=true}}`,
+    ];
+    for (const call of cases) {
+      await expect(play(`# Scene {#scene}\n\n{{stage}}\n${call}\n\nscene text`), call).rejects.toThrow(/\{\{sprite\}\}/);
+    }
+  });
 });

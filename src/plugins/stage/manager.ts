@@ -24,8 +24,25 @@ export interface Background extends BackgroundOptions {
   asset: Asset | null;
 }
 
+export type SpriteTransition = "none" | "translate";
+
+export interface SpriteOptions {
+  asset?: Asset | null;
+  width?: number | string;
+  height?: number | string;
+  left?: number | string;
+  top?: number | string;
+  right?: number | string;
+  bottom?: number | string;
+  transition?: SpriteTransition;
+  show?: boolean;
+}
+
+export interface Sprite extends SpriteOptions {}
+
 export interface Stage {
   background?: Background;
+  sprites?: Record<string, Sprite>;
 }
 
 /** Whether two background snapshots point at the same visible asset. */
@@ -45,6 +62,12 @@ interface InternalScope extends Scope {
 function assertPresetName(name: string): void {
   if (isDangerousKey(name)) {
     throw new Error(`Preset name is reserved: ${name}`);
+  }
+}
+
+function assertSpriteName(name: string): void {
+  if (isDangerousKey(name)) {
+    throw new Error(`Sprite name is reserved: ${name}`);
   }
 }
 
@@ -154,6 +177,13 @@ export class StageManager {
     this.currentStage.background = background;
   }
 
+  sprite(name: string, options?: SpriteOptions) {
+    assertSpriteName(name);
+    const stage = this.currentStage;
+    const existing = stage.sprites && hasOwn(stage.sprites, name) ? stage.sprites[name] : undefined;
+    (stage.sprites ??= {})[name] = { ...existing, ...options };
+  }
+
   /**
    * Returns a detached snapshot of the stage at the current path, merging
    * stages from outer layers to inner ones. An isolated stage stops the walk
@@ -182,11 +212,22 @@ export class StageManager {
         if (key === "$isolated" || isDangerousKey(key) || value === undefined) {
           continue;
         }
-        if (value === null) {
-          delete result[key];
-        } else {
-          result[key] = value;
+        if (key === "sprites") {
+          if (typeof value !== "object" || value === null) {
+            continue;
+          }
+          const merged = ((result.sprites as Record<string, Sprite> | undefined) ?? {}) as Record<string, Sprite>;
+          for (const [name, sprite] of Object.entries(value as Record<string, Sprite>)) {
+            if (isDangerousKey(name) || typeof sprite !== "object" || sprite === null) {
+              continue;
+            }
+            const previous = hasOwn(merged, name) ? merged[name] : undefined;
+            merged[name] = { ...previous, ...sprite };
+          }
+          result.sprites = merged;
+          continue;
         }
+        result[key] = value;
       }
     }
     return structuredClone(result) as Stage;

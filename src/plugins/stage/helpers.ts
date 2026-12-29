@@ -1,10 +1,12 @@
 import type { Asset, HelperMap } from "../../core/index.js";
-import type { BackgroundTransition } from "./manager.js";
+import type { BackgroundTransition, SpriteOptions, SpriteTransition } from "./manager.js";
 import type { StageEnv } from "./plugin.js";
 
 function isAsset(value: unknown): value is Asset {
   return typeof value === "object" && value !== null && typeof (value as Asset).url === "string";
 }
+
+const SPRITE_SIZE_KEYS = ["width", "height", "left", "top", "right", "bottom"] as const;
 
 export function useHelpers(): HelperMap<StageEnv> {
   return {
@@ -61,6 +63,54 @@ export function useHelpers(): HelperMap<StageEnv> {
         throw new Error('{{background}} duration needs transition="fade"');
       }
       env.stageManager.background(asset, { transition, duration });
+      return undefined;
+    },
+    /**
+     * Places, updates, or hides a named sprite on the stage. Renders nothing.
+     * The asset can be passed as the second positional argument or as the
+     * `asset` option, or left empty with `null`.
+     */
+    sprite({ args, options }, env) {
+      const name = args[0];
+      if (typeof name !== "string") {
+        throw new Error("{{sprite}} expects a sprite name");
+      }
+
+      const rawAsset = options.asset !== undefined ? options.asset : args[1];
+      if (rawAsset !== undefined && rawAsset !== null && !isAsset(rawAsset)) {
+        throw new Error("{{sprite}} expects an asset");
+      }
+
+      const sprite: SpriteOptions = {};
+      if (rawAsset !== undefined) {
+        sprite.asset = rawAsset as Asset | null;
+      }
+      for (const key of SPRITE_SIZE_KEYS) {
+        const value = options[key];
+        if (value === undefined) {
+          continue;
+        }
+        if (typeof value === "number" ? !Number.isFinite(value) : typeof value !== "string") {
+          throw new Error(`{{sprite}} ${key} must be a number or string`);
+        }
+        sprite[key] = value;
+      }
+      const transition = options.transition as SpriteTransition | undefined;
+      if (transition !== undefined && transition !== "none" && transition !== "translate") {
+        throw new Error('{{sprite}} transition must be "none" or "translate"');
+      }
+      if (transition !== undefined) {
+        sprite.transition = transition;
+      }
+      const show = options.show;
+      if (show !== undefined && typeof show !== "boolean") {
+        throw new Error("{{sprite}} show must be a boolean");
+      }
+      if (show !== undefined) {
+        sprite.show = show;
+      }
+
+      env.stageManager.sprite(name, sprite);
       return undefined;
     },
   };
