@@ -1,6 +1,6 @@
 <script lang="ts">
-  import type { Section, StoryDecision, StoryGenerator, StoryStep } from "../../../../src";
-  import type { StageStory } from "../../../../src/plugins/stage";
+  import type { Section, Story, StoryDecision, StoryGenerator, StoryStep } from "../../../../src";
+  import type { StagePlugin } from "../../../../src/plugins/stage";
   import { customHelpers } from "../lib/helpers";
   import Stage from "./Stage.svelte";
   import TextPanel from "./TextPanel.svelte";
@@ -10,7 +10,7 @@
   }
 
   interface Props {
-    story: StageStory;
+    story: Story<[StagePlugin]>;
   }
 
   let { story }: Props = $props();

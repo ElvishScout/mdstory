@@ -7,9 +7,9 @@ import { parseStorySource } from "./parser.js";
 import { compileStory } from "./compiler.js";
 import { loadSource, normalizePath, parseKeyValuePairs, type TemplateData } from "../utils/index.js";
 import { StorySession } from "./session.js";
-import type { PlayOptions, StoryGenerator, StorySessionSavedData, StoryStep } from "./session.js";
+import type { StorySessionSavedData } from "./session.js";
 import { TargetIndex } from "./target-index.js";
-import type { Plugin } from "./plugin.js";
+import type { Plugin, StoryPlayGenerator, StoryPlayOptions } from "./plugin.js";
 
 /** Options for the helpers that parse, compile and build a story in one step. */
 export type StoryOptions = Partial<ParseStoryOptions & CompileStoryOptions>;
@@ -18,8 +18,11 @@ export type StoryOptions = Partial<ParseStoryOptions & CompileStoryOptions>;
  * Story runtime containing core playback logic.
  * Wraps a root Section tree. Construct via `fromSource(source)`,
  * `fromPath(path)`, `fromCompiled(compiledStory)`, `useInjected()`, or manually.
+ *
+ * `T` lists the plugins applied to this story; `session()` and `play()` derive
+ * their option, environment, step, and generator return types from `T`.
  */
-export class Story {
+export class Story<T extends readonly Plugin[] = []> {
   /** Story metadata collected from front-matter. */
   metadata: Metadata;
   /** Root section of the section tree. */
@@ -50,8 +53,8 @@ export class Story {
    * provides. Plugins typically augment the story in place and return the
    * same instance.
    */
-  use<TStory extends Story = Story>(plugin: Plugin<TStory>): TStory {
-    return plugin.handle(this);
+  use<P extends Plugin>(plugin: P): Story<[...T, P]> {
+    return (plugin.handle(this) ?? this) as Story<[...T, P]>;
   }
 
   /**
@@ -108,7 +111,7 @@ export class Story {
   }
 
   /** Creates and returns a new {@link StorySession} for this story. */
-  session(savedData?: StorySessionSavedData): StorySession {
+  session(savedData?: StorySessionSavedData): StorySession<T> {
     return savedData ? StorySession.fromSaved(this, savedData) : new StorySession(this);
   }
 
@@ -119,7 +122,7 @@ export class Story {
    * {@link StorySession.play}. The session stays internal, so a host that needs
    * to save or load should create one with {@link session} and drive it itself.
    */
-  play<E extends Env = Env>(options: PlayOptions<E>): StoryGenerator<StoryStep> {
+  play<E extends Env = Env>(options: StoryPlayOptions<T, E>): StoryPlayGenerator<T> {
     return this.session().play(options);
   }
 }

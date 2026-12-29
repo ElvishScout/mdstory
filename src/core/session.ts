@@ -1,5 +1,6 @@
 import type { Env, JsonValue, Scope } from "./definitions.js";
-import type { InputType } from "./adapter.js";
+import type { HelperMap, InputType } from "./adapter.js";
+import type { Plugin, StoryPlayGenerator, StoryPlayOptions, StoryPluginEnv } from "./plugin.js";
 import type { Story } from "./story.js";
 import type { RenderOptions, RenderResult } from "./renderer.js";
 import type { HookParam } from "./section.js";
@@ -74,8 +75,19 @@ export interface DebugInfo {
 /** Receives the debug info of every render while debug logging is on. */
 export type DebugFn = (info: DebugInfo) => void;
 
-/** Options for interactive playback. `E` is the shape of the host environment the hooks and helpers receive. */
-export interface PlayOptions<E extends Env = Env> extends RenderOptions<E> {
+/**
+ * Options for interactive playback. `E` is the shape of the host environment
+ * passed through `env`, and `TPluginEnv` adds any environment fields injected
+ * by plugins so `helpers` see the combined environment.
+ */
+export interface PlayOptions<E extends Env = Env, TPluginEnv = unknown>
+  extends Omit<RenderOptions<E>, "helpers"> {
+  /**
+   * Custom Handlebars helpers available to every template.
+   * Names must not collide with the built-in `set`, `eval`, `input`, `nav` and
+   * `linebreak` helpers.
+   */
+  helpers?: HelperMap<NoInfer<E> & TPluginEnv>;
   /**
    * Log the current path and merged scope before each render.
    *
@@ -149,7 +161,7 @@ function validateSessionDataShape(data: unknown, label: string): asserts data is
   }
 }
 
-function validateCurrentPath(story: Story, currentPath: string | null, scopes: Record<string, Scope>): void {
+function validateCurrentPath(story: Story<any>, currentPath: string | null, scopes: Record<string, Scope>): void {
   if (currentPath === null || currentPath === "") {
     return;
   }
@@ -467,13 +479,13 @@ export class LayeredScopeView {
  * {@link StorySession.play}. Create via `new StorySession(story)`,
  * `Story.session()`, or restore a saved session via {@link StorySession.fromSaved}.
  */
-export class StorySession {
+export class StorySession<T extends readonly Plugin[] = []> {
   /** The story being played. */
-  story: Story;
+  story: Story<T>;
   /** Mutable session state (scope layers and current position). */
   data: StorySessionData;
   /** Host-provided environment shared by all hooks and helpers during the current play loop (empty when idle; not saved). */
-  env: Env;
+  env: Env & StoryPluginEnv<T>;
   /** Whether a play generator is currently live on this session. */
   private playing: boolean;
   /**
@@ -488,9 +500,9 @@ export class StorySession {
    * Creates a session from live session `data`. The input is deep-cloned and
    * validated; restore saved data via {@link StorySession.fromSaved} instead.
    */
-  constructor(story: Story, data?: StorySessionData) {
+  constructor(story: Story<T>, data?: StorySessionData) {
     this.story = story;
-    this.env = {};
+    this.env = {} as Env & StoryPluginEnv<T>;
     this.playing = false;
     this.snapshot = null;
 
@@ -518,7 +530,10 @@ export class StorySession {
   }
 
   /** Creates a session restored from previously {@link StorySession.save saved} data. */
-  static fromSaved(story: Story, savedData: StorySessionSavedData): StorySession {
+  static fromSaved<T extends readonly Plugin[] = []>(
+    story: Story<T>,
+    savedData: StorySessionSavedData,
+  ): StorySession<T> {
     validateSessionDataShape(savedData, "Saved data");
     return new StorySession(story, unwrap(structuredClone(savedData)));
   }
@@ -667,7 +682,10 @@ export class StorySession {
    * Renders a section.  Returns `null` when the path resolves to no section.
    * The rendered result is what the play loop yields to the host.
    */
-  private renderSection<E extends Env>(view: LayeredScopeView, options: PlayOptions<E>): RenderResult | null {
+  private renderSection<E extends Env>(
+    view: LayeredScopeView,
+    options: PlayOptions<E, StoryPluginEnv<T>>,
+  ): RenderResult | null {
     const section = this.story.root.walk(view.path);
     if (!section) {
       return null;
@@ -687,7 +705,7 @@ export class StorySession {
     // Helpers get the session env rather than `options.env`, so hooks and
     // helpers of one play loop share the very same object. The view already
     // carries the story's assets.
-    return section.render(view, { ...options, env: this.env as E });
+    return section.render(view, { ...options, env: this.env as E & StoryPluginEnv<T> });
   }
 
   /** Fire onLeave for a single section. */
@@ -711,12 +729,14 @@ export class StorySession {
    * rolling back the scope layers or the current position. Hosts that want a
    * clean slate create a fresh session.
    */
-  private async *runLoop<E extends Env>(options: PlayOptions<E>): AsyncGenerator<StoryStep, void, StoryDecision> {
+  private async *runLoop<E extends Env>(
+    options: PlayOptions<E, StoryPluginEnv<T>>,
+  ): AsyncGenerator<StoryStep, void, StoryDecision> {
     if (this.playing) {
       throw new Error("This session is already being played — return() the running generator first.");
     }
     this.playing = true;
-    this.env = options.env ?? {};
+    this.env = (options.env ?? {}) as Env & StoryPluginEnv<T>;
 
     try {
       // Resume from saved position: start at the parent of the recorded path so
@@ -783,7 +803,7 @@ export class StorySession {
       this.snapshot = null;
     } finally {
       // The loop is over: hooks must not keep reaching the host environment.
-      this.env = {};
+      this.env = {} as Env & StoryPluginEnv<T>;
       this.playing = false;
     }
   }
@@ -811,8 +831,8 @@ export class StorySession {
    * - **Return value** — the core loop returns `undefined`; plugins may wrap the
    *   generator and return an extension result once the story ends.
    */
-  play<E extends Env = Env>(options: PlayOptions<E>): StoryGenerator<StoryStep> {
-    return this.runLoop(options);
+  play<E extends Env = Env>(options: StoryPlayOptions<T, E>): StoryPlayGenerator<T> {
+    return this.runLoop(options) as unknown as StoryPlayGenerator<T>;
   }
 
   /**

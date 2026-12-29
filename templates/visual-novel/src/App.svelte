@@ -1,10 +1,10 @@
 <script lang="ts">
-  import { useInjected } from "../../../src";
-  import { stagePlugin, type StageStory } from "../../../src/plugins/stage";
+  import { type Story, useInjected } from "../../../src";
+  import { stagePlugin, type StagePlugin } from "../../../src/plugins/stage";
   import StoryPlayer from "./components/StoryPlayer.svelte";
   import { dataUrlToBlob } from "./lib/utils";
 
-  let story: StageStory | undefined = $state();
+  let story: Story<[StagePlugin]> | undefined = $state();
 
   $effect(() => {
     const originalTitle = document.title;

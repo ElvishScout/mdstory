@@ -38,19 +38,20 @@ export interface SpriteOptions extends SpriteTransform {
 }
 
 /**
- * The host side of the stage plugin. The stage manager calls these methods in
- * action order, but does not await the promise they return (only `wait`
- * pauses the replay). Rejections are still surfaced as stage errors.
+ * The host side of the stage plugin. Every method is optional; missing methods
+ * are skipped. The stage manager calls these methods in action order, but does
+ * not await the promise they return (only `wait` pauses the replay).
+ * Rejections are still surfaced as stage errors.
  */
 export interface StageAdapter {
   /** Shows `asset` as the background, or clears it with `null`. */
-  setBackground(asset: Asset | null, options?: BackgroundOptions): MaybePromise<void>;
+  setBackground?(asset: Asset | null, options?: BackgroundOptions): MaybePromise<void>;
   /** Creates a named sprite. */
-  createSprite(name: string, options: SpriteOptions): MaybePromise<void>;
+  createSprite?(name: string, options: SpriteOptions): MaybePromise<void>;
   /** Moves, resizes, restyles or updates a named sprite's resolved state. */
-  moveSprite(name: string, options: SpriteTransform): MaybePromise<void>;
+  moveSprite?(name: string, options: SpriteTransform): MaybePromise<void>;
   /** Deletes a named sprite, including when it is hidden. */
-  deleteSprite(name: string): MaybePromise<void>;
+  deleteSprite?(name: string): MaybePromise<void>;
   /** Called when pending stage actions are aborted so the host can finish its animations. */
   finishAnimations?(): void;
   /** Called when a play loop starts, before any stage action runs. */
@@ -314,7 +315,7 @@ function pathKeyOf(path: string[] | null): string | null {
  *    pauses replay with an AbortController and resolves on timeout or abort.
  */
 export class StageManager {
-  readonly session: StorySession;
+  readonly session: StorySession<any>;
   readonly adapter: StageAdapter;
 
   private actions: PendingAction[] = [];
@@ -324,9 +325,9 @@ export class StageManager {
   private started = false;
   private stopped = false;
 
-  constructor(session: StorySession, adapter: StageAdapter) {
+  constructor(session: StorySession<any>, adapter?: StageAdapter) {
     this.session = session;
-    this.adapter = adapter;
+    this.adapter = adapter ?? {};
   }
 
   private get currentLayer(): InternalScope {
@@ -646,7 +647,7 @@ export class StageManager {
         continue;
       }
       try {
-        const pending = this.adapter.deleteSprite(name) as MaybePromise<void> | undefined;
+        const pending = this.adapter.deleteSprite?.(name);
         if (pending && typeof (pending as PromiseLike<void>).then === "function") {
           void Promise.resolve(pending).catch(() => {});
         }
@@ -668,13 +669,13 @@ export class StageManager {
 
   private async applyStoredToAdapter(stage: StoredStage): Promise<void> {
     if (stage.background.asset) {
-      await this.adapter.setBackground({ ...stage.background.asset }, { transition: "none" });
+      await this.adapter.setBackground?.({ ...stage.background.asset }, { transition: "none" });
     }
     for (const [name, sprite] of Object.entries(stage.sprites)) {
       if (!sprite.show) {
         continue;
       }
-      await this.adapter.createSprite(name, adapterCreateOptions(sprite));
+      await this.adapter.createSprite?.(name, adapterCreateOptions(sprite));
     }
   }
 
@@ -742,16 +743,16 @@ export class StageManager {
   private dispatchReplay(action: Exclude<StageAction, { type: "wait" }>): MaybePromise<void> | undefined {
     switch (action.type) {
       case "background":
-        return this.adapter.setBackground(action.asset, action.options);
+        return this.adapter.setBackground?.(action.asset, action.options);
       case "createSprite":
-        return this.adapter.createSprite(action.name, {
+        return this.adapter.createSprite?.(action.name, {
           asset: { ...action.options.asset },
           ...extractTransform(action.options),
         });
       case "moveSprite":
-        return this.adapter.moveSprite(action.name, extractTransform(action.options));
+        return this.adapter.moveSprite?.(action.name, extractTransform(action.options));
       case "deleteSprite":
-        return this.adapter.deleteSprite(action.name);
+        return this.adapter.deleteSprite?.(action.name);
     }
   }
 }

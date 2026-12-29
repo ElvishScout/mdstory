@@ -791,25 +791,61 @@ scene text`);
     }
   });
 
-  it("requires a host stage adapter play option", async () => {
+  it("allows omitting the host stage adapter at runtime", async () => {
     const story = await makeStory(`\
 # Scene {#scene}
 
 scene text`);
     // @ts-expect-error stageAdapter is required in play options.
     const gen = story.session().play({ adapter: "html" });
-    await expect(gen.next()).rejects.toThrow(/stageAdapter/);
+    const root = await gen.next();
+    expect(root.done).toBe(false);
+    const scene = await gen.next({ type: "continue" });
+    expect(scene.done).toBe(false);
+    await gen.return();
   });
 
   it("ignores stageAdapter passed through env", async () => {
     const story = await makeStory(`\
 # Scene {#scene}
 
+{{background dawn}}
+
 scene text`);
-    const { adapter } = createMockAdapter();
+    const { adapter, calls } = createMockAdapter();
     // @ts-expect-error stageAdapter must be passed in play options, not env.
     const gen = story.session().play({ adapter: "html", env: { stageAdapter: adapter } });
-    await expect(gen.next()).rejects.toThrow(/stageAdapter/);
+    const root = await gen.next();
+    expect(root.done).toBe(false);
+    const scene = await gen.next({ type: "continue" });
+    expect(scene.done).toBe(false);
+    await gen.return();
+    expect(calls).toEqual([]);
+  });
+
+  it("skips missing optional stage adapter methods", async () => {
+    const calls: string[] = [];
+    const adapter: StageAdapter = {
+      setBackground() {
+        calls.push("background");
+      },
+    };
+
+    const story = await makeStory(`\
+# Scene {#scene}
+
+{{background dawn}}
+{{sprite "hero" dawn}}
+{{move "hero" left=10}}
+{{delete "hero"}}
+
+scene text`);
+    const gen = story.session().play({ adapter: "html", stageAdapter: adapter });
+    await gen.next(); // root
+    const scene = await gen.next({ type: "continue" });
+    expect(scene.done).toBe(false);
+    await gen.return();
+    expect(calls).toEqual(["background"]);
   });
 
   it("projects each step into $stage and persists it in session.save()", async () => {

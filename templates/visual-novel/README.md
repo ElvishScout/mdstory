@@ -259,7 +259,7 @@ const { story } = await useInjected();
 const injectedStory = story.use(stagePlugin());
 ```
 
-`StageStory` 在 `Story` 的基础上把 `play()` 与 `session().play()` 的选项类型收窄为 `StagePlayOptions`，要求在选项中传入 `stageAdapter`。`StoryPlayer` 接收 `StageStory` 并负责播放流程、翻页交互与文本表单；舞台渲染与 `StageAdapter` 实现在 `Stage.svelte` 中，当前 section 的文字框、HTML 处理与表单提交由 `TextPanel.svelte` 负责。
+应用插件后的故事类型为 `Story<[StagePlugin]>`，`play()` 与 `session().play()` 的选项类型自动要求传入 `StagePlayOptions` 中的 `stageAdapter`。`StoryPlayer` 接收 `Story<[StagePlugin]>` 并负责播放流程、翻页交互与文本表单；舞台渲染与 `StageAdapter` 实现在 `Stage.svelte` 中，当前 section 的文字框、HTML 处理与表单提交由 `TextPanel.svelte` 负责。
 
 ## 本地开发
 
