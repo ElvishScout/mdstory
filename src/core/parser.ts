@@ -3,10 +3,10 @@ import MarkdownIt from "markdown-it";
 import pluginAttrs from "markdown-it-attrs";
 import pluginFrontMatter from "markdown-it-front-matter";
 
-import { MetadataSchema, SectionModuleSchema } from "./schema.js";
-import type { Asset, Assets, Metadata } from "./schema.js";
+import { inferAssetMime, MetadataSchema, SectionModuleSchema } from "./schema.js";
+import type { Asset, Assets, Metadata, SourceMetadata } from "./schema.js";
 import { assertHelperNames } from "./adapter.js";
-import { isDangerousKey, loadSource, mergeScripts, normalizePath, StableIdGenerator } from "../utils/index.js";
+import { isDangerousKey, loadAsset, loadSource, mergeScripts, normalizePath, StableIdGenerator } from "../utils/index.js";
 
 interface Heading {
   depth: number;
@@ -145,21 +145,22 @@ async function resolveParseOptions(options?: Partial<ParseStoryOptions>): Promis
   };
 }
 
-/**
- * Normalizes every asset URL against the story's base, the same way
- * `!include()` targets are; `mime` is never touched.
- */
-async function normalizeAssets(assets: Assets | undefined, base: string): Promise<Assets | undefined> {
-  if (!assets) {
-    return assets;
-  }
+/** Resolves assets relative to the declaring file and consumes the parse-only embed flag. */
+async function normalizeAssets(assets: NonNullable<SourceMetadata["assets"]>, base: string): Promise<Assets> {
   const entries = await Promise.all(
-    Object.entries(assets).map(
-      async ([name, asset]): Promise<[string, Asset]> => [
-        name,
-        { ...asset, url: await normalizePath(asset.url, base) },
-      ],
-    ),
+    Object.entries(assets).map(async ([name, { embed, ...asset }]): Promise<[string, Asset]> => {
+      const url = await normalizePath(asset.url, base);
+      if (!embed) {
+        return [name, { ...asset, url }];
+      }
+      try {
+        const { base64, contentType } = await loadAsset(url);
+        const mime = asset.mime || contentType || inferAssetMime(url) || "application/octet-stream";
+        return [name, { url: `data:${mime};base64,${base64}`, mime }];
+      } catch (err) {
+        throw new Error(`Failed to embed asset "${name}" from ${url}: ${err instanceof Error ? err.message : String(err)}`);
+      }
+    }),
   );
   return Object.fromEntries(entries);
 }
@@ -301,7 +302,7 @@ export async function parseStorySource(source: string, options?: Partial<ParseSt
   if (blocks.length) {
     metadata = MetadataSchema.parse({});
     for (const { text, base } of blocks) {
-      let frontMatter: Metadata;
+      let frontMatter: SourceMetadata;
       try {
         frontMatter = MetadataSchema.parse(yaml.load(text));
       } catch (err) {

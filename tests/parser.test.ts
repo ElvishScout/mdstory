@@ -1,4 +1,5 @@
-import { describe, it, expect } from "vitest";
+import { afterEach, describe, it, expect, vi } from "vitest";
+import { readFile } from "node:fs/promises";
 import path from "node:path";
 import { pathToFileURL } from "node:url";
 import { parseStorySource } from "../src/core/parser.js";
@@ -167,6 +168,73 @@ describe("parseStorySource", () => {
       expect(r.templateOf(r.root)).toBe("");
       expect(r.metadata!.title).toBe("Test");
       expect(r.root.children!.length).toBeGreaterThanOrEqual(1);
+    });
+  });
+
+  describe("embedded assets", () => {
+    afterEach(() => {
+      vi.restoreAllMocks();
+    });
+
+    it("embeds a local file relative to the included file that declares it", async () => {
+      const chapter = ["---", "assets:", "  pkg: { url: ../package.json, embed: true }", "---", "# A"].join("\n");
+      const story = await parseStorySource('!include("./tests/chapter.md")', {
+        base: path.resolve("story.md"),
+        loadSource: fakeLoader({ "/tests/chapter.md": chapter }),
+      });
+      const data = await readFile("package.json", "base64");
+      expect(story.metadata!.assets!.pkg).toStrictEqual({
+        url: `data:application/json;base64,${data}`,
+        mime: "application/json",
+      });
+    });
+
+    it("preserves binary bytes across chunks and only fetches opted-in assets", async () => {
+      const bytes = new Uint8Array(150001).fill(0xff);
+      bytes[0] = 0;
+      const fetch = vi.spyOn(globalThis, "fetch").mockResolvedValue(
+        new Response(bytes, { headers: { "Content-Type": "image/png; name=cover.png" } }),
+      );
+      const story = await parseStorySource(
+        [
+          "---",
+          "assets:",
+          "  cover: { url: ./cover, embed: true }",
+          "  linked: { url: ./linked.png, embed: false }",
+          "  plain: { url: ./plain.png }",
+          "---",
+          "# A",
+        ].join("\n"),
+        { base: "https://example.com/story.md" },
+      );
+      expect(fetch).toHaveBeenCalledTimes(1);
+      expect(fetch).toHaveBeenCalledWith("https://example.com/cover");
+      expect(story.metadata!.assets).toStrictEqual({
+        cover: { url: `data:image/png;base64,${Buffer.from(bytes).toString("base64")}`, mime: "image/png" },
+        linked: { url: "https://example.com/linked.png" },
+        plain: { url: "https://example.com/plain.png" },
+      });
+    });
+
+    it("honors an explicit MIME type when converting a data URL", async () => {
+      const story = await parse(
+        '---\nassets:\n  raw: { url: "data:text/plain,%00%FF", mime: application/octet-stream, embed: true }\n---\n# A',
+      );
+      expect(story.metadata!.assets!.raw).toStrictEqual({
+        url: "data:application/octet-stream;base64,AP8=",
+        mime: "application/octet-stream",
+      });
+    });
+
+    it("reports the asset and HTTP failure instead of embedding an error response", async () => {
+      vi.spyOn(globalThis, "fetch").mockResolvedValue(new Response("missing", { status: 404 }));
+      const src = "---\nassets:\n  bg: { url: https://example.com/bg.png, embed: true }\n---\n# A";
+      await expect(parse(src)).rejects.toThrow(/bg.*https:\/\/example\.com\/bg\.png.*404/);
+    });
+
+    it("rejects non-boolean embed values", async () => {
+      const src = '---\nassets:\n  bg: { url: ./bg.png, embed: "false" }\n---\n# A';
+      await expect(parse(src)).rejects.toThrow(/Invalid front matter/);
     });
   });
 

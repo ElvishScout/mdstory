@@ -300,10 +300,14 @@ Included text is spliced in before parsing, so heading levels in the included fi
 assets:
   map: "https://example.com/map.png"
   bgm: { url: "https://example.com/audio.mp3", mime: "audio/mpeg" }
-  bg: "./img/bg.png"
+  bg: { url: "./img/bg.png", embed: true }
 ```
 
-A plain string infers its MIME type from the file extension. Every asset URL is normalized the way an `!include` target is, against the file that declares it: a URL that carries a scheme (`https:`, `data:`, …) stays a URL, while a path, relative or starting at a root, is resolved against that file. Assets sit underneath the scope: templates read `{{map.url}}` and `{{map.mime}}`, hooks and helpers read them through the same context, a scope variable of the same name shadows an asset, and a write to an asset's name lands in the scope instead of in the asset.
+A plain string infers its MIME type from the file extension. Asset URLs follow the same rules as `!include` targets. URLs with a scheme such as `https:` or `data:` keep that scheme. Relative and root-relative paths resolve against the file that declares them.
+
+Set `embed: true` to read the resource during parsing and store a Base64 data URL in `bg.url`. The parser uses the explicit `mime`, then the response's `Content-Type`, then the file extension, falling back to `application/octet-stream`. If the resource cannot be read, parsing fails. Omit `embed` or set it to `false` to keep the resolved URL without loading the resource. The parser discards `embed` in both cases.
+
+Templates read `{{map.url}}` and `{{map.mime}}`. Hooks and helpers read them through the same context. A scope variable of the same name shadows an asset, and a write to an asset's name lands in the scope.
 
 ### 9.2 Styles
 

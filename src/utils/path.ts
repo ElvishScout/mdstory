@@ -94,3 +94,25 @@ export async function loadSource(normalizedPath: string) {
   const path = normalizedPath.startsWith("file:") ? fileURLToPath(normalizedPath) : normalizedPath;
   return (await (await nodeFs())!.readFile(path, "utf-8")) as string;
 }
+
+/** Reads an asset as raw bytes so binary files survive embedding unchanged. */
+export async function loadAsset(url: string): Promise<{ base64: string; contentType?: string }> {
+  if (url.startsWith("file:") && !isBrowser()) {
+    const fs = (await nodeFs())!;
+    return { base64: await fs.readFile(new URL(url), "base64") };
+  }
+
+  const response = await fetch(url);
+  if (!response.ok) {
+    throw new Error(`HTTP ${response.status} ${response.statusText}`.trim());
+  }
+  const contentType = response.headers.get("content-type")?.split(";", 1)[0].trim();
+  const bytes = new Uint8Array(await response.arrayBuffer());
+  // Bound the argument count and encode whole triples so only the final chunk can need padding.
+  const chunkSize = 3 * 8192;
+  let base64 = "";
+  for (let i = 0; i < bytes.length; i += chunkSize) {
+    base64 += btoa(String.fromCharCode(...bytes.subarray(i, i + chunkSize)));
+  }
+  return { base64, contentType };
+}

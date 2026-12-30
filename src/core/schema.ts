@@ -14,15 +14,18 @@ const AuthorSchema = z.union([z.string().transform((name) => AuthorObjectSchema.
 /** Validator for {@link Scope}. */
 const ScopeSchema: z.ZodType<Scope> = z.record(z.string(), z.any());
 
+export function inferAssetMime(url: string): string | undefined {
+  const extension = url.match(/\.[^./\\?#]*(?=[?#]|$)/)?.[0] ?? "";
+  return mime.getType(extension) || undefined;
+}
+
 const AssetObjectSchema = z.object({
   url: z.string(),
   mime: z.string().optional(),
+  embed: z.boolean().optional(),
 });
 const AssetSchema = z.union([
-  z.string().transform((url) => {
-    const extension = url.match(/\.[^./\\?#]*(?=[?#]|$)/)?.[0] ?? "";
-    return AssetObjectSchema.parse({ url, mime: mime.getType(extension) || undefined });
-  }),
+  z.string().transform((url) => AssetObjectSchema.parse({ url, mime: inferAssetMime(url) })),
   AssetObjectSchema,
 ]);
 const AssetsSchema = z.record(z.string(), AssetSchema);
@@ -36,12 +39,14 @@ export const MetadataSchema = z
   })
   .partial();
 
+/** Validated front matter before the parser resolves asset URLs. */
+export type SourceMetadata = z.infer<typeof MetadataSchema>;
 /** A referenceable resource file. */
-export type Asset = z.infer<typeof AssetSchema>;
+export type Asset = Omit<z.infer<typeof AssetSchema>, "embed">;
 /** Named assets available to templates during rendering. */
-export type Assets = z.infer<typeof AssetsSchema>;
+export type Assets = Record<string, Asset>;
 /** Story metadata (front-matter). */
-export type Metadata = z.infer<typeof MetadataSchema>;
+export type Metadata = Omit<SourceMetadata, "assets"> & { assets?: Assets };
 
 /** Validator for {@link HelperMap}. */
 const HelperMapSchema = z.record(
