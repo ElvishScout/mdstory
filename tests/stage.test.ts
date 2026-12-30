@@ -75,6 +75,211 @@ async function play(body: string, adapter?: StageAdapter) {
 }
 
 describe("procedural stage plugin", () => {
+  it("creates the implicit stage at the root even when the first action is deeply nested", async () => {
+    const { session, calls } = await play(`
+# One {#one}
+
+## Scene {#scene}
+
+{{background dawn}}
+{{sprite "hero" dawn left=10}}
+
+# Two {#two}
+
+{{move "hero" left=20}}
+
+# Three {#three}
+
+{{stage}}
+{{background null}}
+
+# Four {#four}
+
+restored`);
+
+    const scopes = session.data.scopes;
+    expect(scopes["one.scene"].$stage).toBeUndefined();
+    expect(scopes.one.$stage).toBeUndefined();
+    expect(scopes.two.$stage).toBeUndefined();
+    expect(scopes.three.$stage).toEqual({ background: null });
+    expect(scopes.four.$stage).toBeUndefined();
+    expect(scopes[""].$stage.sprites.get("hero").left).toBe(20);
+    expect(calls[2].args[1]).toMatchObject({ left: 10 });
+    expect(calls[3].args).toEqual(["hero", { left: 20 }]);
+    expect(calls.map((call) => [call.method, call.args[0]])).toEqual([
+      ["start", undefined],
+      ["background", "https://example.com/dawn.png"],
+      ["createSprite", "hero"],
+      ["moveSprite", "hero"],
+      ["background", null],
+      ["background", "https://example.com/dawn.png"],
+      ["background", null],
+      ["deleteSprite", "hero"],
+      ["stop", undefined],
+    ]);
+  });
+
+  it("saves only local sprite changes and resolves them again after a JSON round trip", async () => {
+    const story = await makeStory(`
+{{sprite "a" dawn left=1 top=2}}
+{{sprite "b" night}}
+{{sprite "c" memory}}
+
+# Inner {#inner}
+
+{{stage}}
+{{move "a" left=3}}
+{{delete "b"}}
+
+## Child {#child}
+
+{{stage}}
+{{move "a" top=4}}
+{{move "b" left=5}}
+
+# After {#after}
+
+restored`);
+    const session = story.session();
+    const gen = session.play({ adapter: "html", stageAdapter: {} });
+    await gen.next();
+    await gen.next({ type: "continue" });
+    await gen.next({ type: "continue" });
+    const patches = session.data.scopes.inner.$stage.sprites;
+    expect([...patches]).toEqual([["a", { left: 3 }], ["b", null]]);
+    const saved = JSON.parse(JSON.stringify(session.save()));
+    await gen.return();
+
+    const resumed = story.session(saved);
+    const { adapter, calls } = createMockAdapter();
+    const next = resumed.play({ adapter: "html", stageAdapter: adapter });
+    await next.next();
+    const child = resumed.data.scopes["inner.child"].$stage;
+    expect([...child.sprites]).toEqual([["a", { top: 4 }]]);
+    expect(calls.filter((call) => call.method === "createSprite").map((call) => call.args[0])).toEqual(["a", "c"]);
+    expect(calls[3]).toEqual({ method: "moveSprite", args: ["a", { left: 3, top: 4 }] });
+    await next.next({ type: "continue" });
+    expect(resumed.data.scopes.after.$stage).toBeUndefined();
+    expect(calls.slice(4)).toEqual([
+      { method: "deleteSprite", args: ["c"] },
+      { method: "moveSprite", args: ["a", { left: 1, top: 2 }] },
+      { method: "createSprite", args: ["b", expect.anything()] },
+      { method: "createSprite", args: ["c", expect.anything()] },
+    ]);
+    await next.return();
+  });
+
+  it("replaces a layer in place and restores inheritance after an isolated stage", async () => {
+    const { calls, session } = await play(`
+{{sprite "root" dawn}}
+
+# Scene {#scene}
+
+{{stage isolated=true}}
+{{sprite "local" night}}
+{{stage}}
+{{move "root" left=5}}`);
+    expect(calls.slice(1, -1).map((call) => [call.method, call.args[0]])).toEqual([
+      ["createSprite", "root"],
+      ["deleteSprite", "root"],
+      ["createSprite", "local"],
+      ["deleteSprite", "local"],
+      ["createSprite", "root"],
+      ["moveSprite", "root"],
+      ["deleteSprite", "root"],
+    ]);
+    expect([...session.data.scopes.scene.$stage.sprites]).toEqual([["root", { left: 5 }]]);
+    expect(session.data.scopes[""].$stage.sprites.get("root").left).toBeUndefined();
+  });
+
+  it("stops during a wait by cleaning up only sprites already on screen", async () => {
+    const story = await makeStory(`
+{{sprite "visible" dawn}}
+{{wait 5000}}
+{{delete "visible"}}
+{{sprite "future" night}}`);
+    const { adapter, calls } = createMockAdapter();
+    const session = story.session();
+    const gen = session.play({ adapter: "html", stageAdapter: adapter });
+    await gen.next();
+    expect(session.data.scopes[""].$stage.sprites.get("visible")).toBeNull();
+    expect(session.data.scopes[""].$stage.sprites.get("future").asset.url).toContain("night.png");
+    await gen.return();
+    expect(calls.slice(1)).toEqual([
+      { method: "createSprite", args: ["visible", expect.anything()] },
+      { method: "deleteSprite", args: ["visible"] },
+      { method: "stop", args: [] },
+    ]);
+  });
+
+  it("preserves stacking order on reveal and raises a replacement until its layer exits", async () => {
+    const story = await makeStory(`
+{{sprite "10" dawn show=false}}
+{{sprite "2" night}}
+{{move "10" show=true}}
+
+# Replace {#replace}
+
+{{stage}}
+{{sprite "10" memory}}
+
+# Restore {#restore}
+
+restored`);
+    const visible = new Map<string, string>();
+    const gen = story.session().play({
+      adapter: "html",
+      stageAdapter: {
+        createSprite(name, { asset }) {
+          visible.set(name, asset.url);
+        },
+        deleteSprite(name) {
+          visible.delete(name);
+        },
+      },
+    });
+    await gen.next();
+    expect([...visible.keys()]).toEqual(["10", "2"]);
+    await gen.next({ type: "continue" });
+    expect([...visible.keys()]).toEqual(["2", "10"]);
+    expect(visible.get("10")).toContain("memory.png");
+    await gen.next({ type: "continue" });
+    expect([...visible.keys()]).toEqual(["10", "2"]);
+    expect(visible.get("10")).toContain("dawn.png");
+    await gen.return();
+    expect(visible.size).toBe(0);
+  });
+
+  it("commits the entire layer before dispatch and keeps host mutations out of it", async () => {
+    const story = await makeStory(`
+{{background dawn}}
+{{sprite "hero" night left=10}}
+{{move "hero" left=20}}`);
+    const session = story.session();
+    const positions: number[] = [];
+    const gen = session.play({
+      adapter: "html",
+      stageAdapter: {
+        setBackground(asset) {
+          positions.push(session.data.scopes[""].$stage.sprites.get("hero").left);
+          asset!.url = "changed";
+        },
+        createSprite(_name, options) {
+          options.asset.url = "changed";
+        },
+        moveSprite(_name, options) {
+          options.left = 99;
+        },
+      },
+    });
+    await gen.next();
+    await gen.return();
+    expect(positions).toEqual([20]);
+    const layer = session.data.scopes[""].$stage;
+    expect(layer.background.url).toContain("dawn.png");
+    expect(layer.sprites.get("hero")).toMatchObject({ asset: { url: "https://example.com/night.png" }, left: 20 });
+  });
+
   it("sends background and sprite operations to the host adapter in order", async () => {
     const { calls, steps } = await play(`\
 # Scene {#scene}
@@ -93,6 +298,7 @@ scene text`);
       "createSprite",
       "moveSprite",
       "deleteSprite",
+      "background",
       "stop",
     ]);
     expect(calls[1].args).toEqual(["https://example.com/dawn.png", { transition: "fade", duration: 250 }]);
@@ -110,6 +316,7 @@ scene text`);
       { left: "55%", top: "20%", width: 200, transition: "translate", duration: 800 },
     ]);
     expect(calls[4].args).toEqual(["hero"]);
+    expect(calls[5].args[0]).toBeNull();
   });
 
   it("keeps transition options when clearing a background and omits empty options", async () => {
@@ -264,7 +471,13 @@ scene text`);
 
     const background = events.find((event) => event.method === "background")!;
     const create = events.find((event) => event.method === "createSprite")!;
-    expect(events.map((event) => event.method)).toEqual(["start", "background", "createSprite", "stop"]);
+    expect(events.map((event) => event.method)).toEqual([
+      "start",
+      "background",
+      "createSprite",
+      "background",
+      "stop",
+    ]);
     expect(create.at - background.at).toBeGreaterThanOrEqual(30);
   });
 
@@ -323,9 +536,10 @@ second text`);
       { method: "createSprite", name: "outer" },
       { method: "createSprite", name: "late" },
       { method: "background", options: undefined },
+      { method: "createSprite", name: "inner" },
+      { method: "background", options: undefined },
       { method: "deleteSprite", name: "outer" },
       { method: "deleteSprite", name: "late" },
-      { method: "createSprite", name: "inner" },
       { method: "deleteSprite", name: "inner" },
       { method: "stop" },
     ]);
@@ -384,6 +598,7 @@ scene text`);
       "background:night.png",
       "create:hero",
       "delete:hero",
+      "background:null",
       "stop",
     ]);
   });
@@ -590,6 +805,7 @@ scene text`);
     const { calls } = await play(`\
 # Outer {#outer}
 
+{{stage}}
 {{background dawn}}
 
 <script>
@@ -613,12 +829,16 @@ other text`);
       "background",
       "background",
       "background",
+      "background",
+      "background",
       "stop",
     ]);
-    expect(calls.slice(1, 4).map((call) => call.args[0])).toEqual([
+    expect(calls.slice(1, 6).map((call) => call.args[0])).toEqual([
       "https://example.com/dawn.png",
       "https://example.com/memory.png",
+      null,
       "https://example.com/night.png",
+      null,
     ]);
   });
 
@@ -656,15 +876,18 @@ scene text`);
       "start",
       "background",
       "createSprite",
+      "background",
       "deleteSprite",
       "stop",
     ]);
+    expect(calls[3].args[0]).toBeNull();
   });
 
-  it("starts a new empty stage with {{stage}} and clears the previous background and sprites", async () => {
+  it("starts an empty stage after the previous section's explicit stage exits", async () => {
     const { calls, session } = await play(`\
 # First {#first}
 
+{{stage}}
 {{background dawn}}
 {{sprite "hero" dawn}}
 {{sprite "ghost" night show=false}}
@@ -681,19 +904,274 @@ second text`);
       "start",
       "background",
       "createSprite",
-      "deleteSprite",
       "background",
+      "deleteSprite",
       "stop",
     ]);
     expect(calls[1].args[0]).toBe("https://example.com/dawn.png");
     expect(calls[2].args[0]).toBe("hero");
-    expect(calls[3].args[0]).toBe("hero");
-    expect(calls[4].args[0]).toBeNull();
-    expect((session.data.scopes.second as any).$stage).toEqual({
-      background: { asset: null },
-      sprites: {},
-      $owner: "second",
-    });
+    expect(calls[3].args[0]).toBeNull();
+    expect(calls[4].args[0]).toBe("hero");
+    expect(session.data.scopes.second.$stage).toEqual({});
+  });
+
+  it("clears the background and sprites when a top-level stage section exits", async () => {
+    const { calls, session } = await play(`\
+# First {#first}
+
+{{stage}}
+{{background dawn}}
+{{sprite "hero" dawn}}
+
+first text
+
+# Second {#second}
+
+second text`);
+
+    expect(calls.map((call) => call.method)).toEqual([
+      "start",
+      "background",
+      "createSprite",
+      "background",
+      "deleteSprite",
+      "stop",
+    ]);
+    expect(calls[1].args[0]).toBe("https://example.com/dawn.png");
+    expect(calls[2].args[0]).toBe("hero");
+    expect(calls[3].args[0]).toBeNull();
+    expect(calls[4].args[0]).toBe("hero");
+    expect(session.data.scopes.second.$stage).toBeUndefined();
+  });
+
+  it("inherits an outer stage in a non-isolated inner stage without mutating the outer stage", async () => {
+    const { calls, session } = await play(`\
+# Outer {#outer}
+
+{{stage}}
+{{background dawn}}
+{{sprite "hero" dawn left=10}}
+
+outer text
+
+## Inner {#inner}
+
+{{stage}}
+{{background night}}
+{{move "hero" left=20}}
+{{sprite "extra" night left=30}}
+
+inner text
+
+## Restored {#restored}
+
+restored text`);
+
+    expect(calls.map((call) => call.method)).toEqual([
+      "start",
+      "background",
+      "createSprite",
+      "background",
+      "moveSprite",
+      "createSprite",
+      "background",
+      "deleteSprite",
+      "moveSprite",
+      "background",
+      "deleteSprite",
+      "stop",
+    ]);
+    expect(calls[1].args[0]).toBe("https://example.com/dawn.png");
+    expect(calls[2].args[0]).toBe("hero");
+    expect(calls[3].args[0]).toBe("https://example.com/night.png");
+    expect(calls[4].args).toEqual(["hero", { left: 20 }]);
+    expect(calls[5].args[0]).toBe("extra");
+    expect(calls[6].args[0]).toBe("https://example.com/dawn.png");
+    expect(calls[7].args[0]).toBe("extra");
+    expect(calls[8].args).toEqual(["hero", { left: 10 }]);
+    expect(calls[9].args[0]).toBeNull();
+    expect(calls[10].args[0]).toBe("hero");
+    const outer = session.data.scopes.outer.$stage;
+    expect(outer.background.url).toContain("dawn.png");
+    expect(outer.sprites.get("hero").left).toBe(10);
+    expect(outer.sprites.has("extra")).toBe(false);
+  });
+
+  it("starts an isolated inner stage empty and restores the outer stage when it exits", async () => {
+    const { calls } = await play(`\
+# Outer {#outer}
+
+{{stage}}
+{{background dawn}}
+{{sprite "hero" dawn left=10}}
+
+outer text
+
+## Inner {#inner}
+
+{{stage isolated=true}}
+{{background night}}
+{{sprite "extra" night}}
+
+inner text
+
+## Restored {#restored}
+
+restored text`);
+
+    expect(calls.map((call) => call.method)).toEqual([
+      "start",
+      "background",
+      "createSprite",
+      "background",
+      "deleteSprite",
+      "background",
+      "createSprite",
+      "background",
+      "deleteSprite",
+      "createSprite",
+      "background",
+      "deleteSprite",
+      "stop",
+    ]);
+    expect(calls[3].args[0]).toBeNull();
+    expect(calls[4].args[0]).toBe("hero");
+    expect(calls[5].args[0]).toBe("https://example.com/night.png");
+    expect(calls[6].args[0]).toBe("extra");
+    expect(calls[7].args[0]).toBe("https://example.com/dawn.png");
+    expect(calls[8].args[0]).toBe("extra");
+    expect(calls[9].args[0]).toBe("hero");
+    expect(calls[10].args[0]).toBeNull();
+    expect(calls[11].args[0]).toBe("hero");
+  });
+
+  it("applies a preset on top of an inherited non-isolated outer stage", async () => {
+    const { calls } = await play(`\
+{{#preset "rainy"}}
+{{background night}}
+{{move "hero" left=40}}
+{{/preset}}
+
+# Outer {#outer}
+
+{{stage}}
+{{background dawn}}
+{{sprite "hero" dawn left=10}}
+
+outer text
+
+## Inner {#inner}
+
+{{stage use="rainy"}}
+
+inner text`);
+
+    expect(calls.map((call) => call.method)).toEqual([
+      "start",
+      "background",
+      "createSprite",
+      "background",
+      "moveSprite",
+      "background",
+      "deleteSprite",
+      "stop",
+    ]);
+    expect(calls[3].args[0]).toBe("https://example.com/night.png");
+    expect(calls[4].args).toEqual(["hero", { left: 40 }]);
+    expect(calls[5].args[0]).toBeNull();
+    expect(calls[6].args[0]).toBe("hero");
+  });
+
+  it("reads stage fields through all non-isolated ancestor layers", async () => {
+    const { calls } = await play(`\
+# Outer {#outer}
+
+{{stage}}
+{{background dawn}}
+{{sprite "hero" dawn left=10}}
+
+outer text
+
+## Middle {#middle}
+
+{{stage}}
+{{background night}}
+
+middle text
+
+### Inner {#inner}
+
+{{stage}}
+{{move "hero" left=20}}
+
+inner text
+
+### MiddleAfter {#middle-after}
+
+middle after
+
+## After {#after}
+
+after text`);
+
+    expect(calls.map((call) => call.method)).toEqual([
+      "start",
+      "background",
+      "createSprite",
+      "background",
+      "moveSprite",
+      "moveSprite",
+      "background",
+      "background",
+      "deleteSprite",
+      "stop",
+    ]);
+    expect(calls[1].args[0]).toBe("https://example.com/dawn.png");
+    expect(calls[3].args[0]).toBe("https://example.com/night.png");
+    expect(calls[4].args).toEqual(["hero", { left: 20 }]);
+    expect(calls[5].args).toEqual(["hero", { left: 10 }]);
+    expect(calls[6].args[0]).toBe("https://example.com/dawn.png");
+    expect(calls[7].args[0]).toBeNull();
+  });
+
+  it("stops stage inheritance at an isolated layer", async () => {
+    const { steps, session, calls } = await play(`\
+# Outer {#outer}
+
+{{stage}}
+{{background dawn}}
+{{sprite "hero" dawn left=10}}
+
+outer text
+
+## Middle {#middle}
+
+{{stage}}
+{{background night}}
+
+middle text
+
+### Cut {#cut}
+
+{{stage isolated=true}}
+
+cut text
+
+#### Inner {#inner}
+
+{{stage}}
+{{background memory}}
+{{move "hero" left=20}}
+
+inner text`);
+
+    expect(steps.map((step) => step.path)).toContainEqual(["outer", "middle", "cut", "inner"]);
+    expect(session.data.scopes["outer.middle.cut"].$stage).toEqual({ isolated: true });
+    const inner = session.data.scopes["outer.middle.cut.inner"].$stage;
+    expect(inner.background.url).toContain("memory.png");
+    expect(inner.sprites).toBeUndefined();
+    expect(calls.filter((call) => call.method === "moveSprite")).toHaveLength(0);
+    expect(calls.filter((call) => call.method === "createSprite")).toHaveLength(1);
   });
 
   it("starts a new preset stage with {{stage use=...}} and clears the previous stage first", async () => {
@@ -705,6 +1183,7 @@ second text`);
 
 # First {#first}
 
+{{stage}}
 {{background night}}
 {{sprite "old" night}}
 
@@ -720,20 +1199,22 @@ second text`);
       "start",
       "background",
       "createSprite",
+      "background",
       "deleteSprite",
       "background",
-      "background",
       "createSprite",
+      "background",
       "deleteSprite",
       "stop",
     ]);
     expect(calls[1].args[0]).toBe("https://example.com/night.png");
     expect(calls[2].args[0]).toBe("old");
-    expect(calls[3].args[0]).toBe("old");
-    expect(calls[4].args[0]).toBeNull();
+    expect(calls[3].args[0]).toBeNull();
+    expect(calls[4].args[0]).toBe("old");
     expect(calls[5].args[0]).toBe("https://example.com/dawn.png");
     expect(calls[6].args[0]).toBe("hero");
-    expect(calls[7].args[0]).toBe("hero");
+    expect(calls[7].args[0]).toBeNull();
+    expect(calls[8].args[0]).toBe("hero");
   });
 
   it("clones the base preset when defining a preset with use", async () => {
@@ -874,7 +1355,7 @@ second text`);
       [`{{wait -1}}`, /\{\{wait\}\}/],
       [`{{wait "soon"}}`, /\{\{wait\}\}/],
       [`{{stage use=123}}`, /\{\{stage\}\}/],
-      [`{{stage isolated=true}}`, /\{\{stage\}\}/],
+      [`{{stage isolated="yes"}}`, /\{\{stage\}\}/],
     ];
     for (const [call, pattern] of cases) {
       await expect(
@@ -941,7 +1422,7 @@ scene text`);
     expect(calls).toEqual(["background"]);
   });
 
-  it("projects each step into $stage and persists it in session.save()", async () => {
+  it("projects each step into $stage after saving the render checkpoint", async () => {
     const story = await makeStory(`\
 # First {#first}
 
@@ -962,17 +1443,16 @@ second text`);
     const first = await gen.next({ type: "continue" });
     expect(first.done).toBe(false);
 
-    const projected = (session.data.scopes.first as any).$stage;
-    expect(projected.background.asset.url).toContain("night.png");
-    expect(projected.sprites.hero.asset.url).toContain("dawn.png");
-    expect(projected.sprites.hero.left).toBe(10);
-    expect(projected.$owner).toBe("first");
-    expect(projected.sprites.hero.$owner).toBeUndefined();
+    const projected = session.data.scopes[""].$stage;
+    expect(projected.background.url).toContain("night.png");
+    expect(projected.sprites.get("hero").asset.url).toContain("dawn.png");
+    expect(projected.sprites.get("hero").left).toBe(10);
+    expect(session.data.scopes.first.$stage).toBeUndefined();
 
     const saved = session.save();
-    // save() keeps the pre-projection scope snapshot for the current section.
-    expect((saved.scopes.first as any).$stage).toBeUndefined();
-    expect((saved.scopes.first as any).$$stage).toBeUndefined();
+    // save() keeps every active scope as it was before rendering this section.
+    expect(saved.scopes[""].$$stage).toBeUndefined();
+    expect(saved.scopes.first.$$stage).toBeUndefined();
     await gen.return();
   });
 
@@ -1000,6 +1480,7 @@ second text`);
     const story = await makeStory(`\
 # First {#first}
 
+{{stage}}
 {{wait 200}}
 {{sprite "hero" dawn}}
 
@@ -1052,7 +1533,7 @@ scene text`);
     await expect(gen.next({ type: "continue" })).rejects.toThrow("stage failed");
   });
 
-  it("restores from the nearest ancestor $stage and reprojects the resumed section", async () => {
+  it("restores the root stage and reprojects the resumed section", async () => {
     const story = await makeStory(`\
 # Parent {#parent}
 

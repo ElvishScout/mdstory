@@ -1,8 +1,6 @@
-import type { Env } from "../../core/definitions.js";
-import type { Plugin } from "../../core/plugin.js";
-import { useHelpers } from "./helpers.js";
-import { StageManager } from "./manager.js";
-import type { StageAdapter } from "./manager.js";
+import type { Env, Plugin } from "../../core/index.js";
+import { helpers } from "./helpers.js";
+import { StageManager, type StageAdapter } from "./manager.js";
 
 /** Extra `play()` options required by the stage plugin. */
 export interface StagePlayOptions {
@@ -22,46 +20,36 @@ export type StagePlugin = Plugin<{
 }>;
 
 /**
- * Adds procedural stage helpers to a story. The host provides a
- * {@link StageAdapter} through the `stageAdapter` play option; stage helpers
- * append actions to a per-play queue that the plugin executes sequentially
- * against the adapter. The adapter also receives lifecycle callbacks around
- * the play loop.
+ * Give each play loop its own manager. Let the core save the render checkpoint
+ * before committing a step. Finish any interrupted replay before resuming the
+ * generator so that leave hooks run against the final state of the previous step.
  */
 export function stagePlugin(): StagePlugin {
   return {
     handle(story) {
-      const oldSession = story.session;
-
+      const createSession = story.session;
       story.session = function (savedData) {
-        const session = oldSession.call(story, savedData);
-        const oldPlay = session.play;
-
-        session.play = async function* (playOptions) {
-          const stageManager = new StageManager(session, playOptions.stageAdapter);
-
-          const mergedOptions = {
-            ...playOptions,
-            env: { ...playOptions.env, stageManager },
-            helpers: {
-              ...playOptions.helpers,
-              ...useHelpers(),
-            },
-          };
-
-          const generator = oldPlay.call(session, mergedOptions);
+        const session = createSession.call(story, savedData);
+        const play = session.play;
+        session.play = async function* (options) {
+          const stageManager = new StageManager(session, options.stageAdapter);
+          const generator = play.call(session, {
+            ...options,
+            env: { ...options.env, stageManager },
+            helpers: { ...options.helpers, ...helpers },
+          });
           try {
             await stageManager.start();
-            let iter = await generator.next();
-            while (!iter.done) {
-              stageManager.commitStep(iter.value.path);
-              const decision = yield iter.value;
+            let step = await generator.next();
+            while (!step.done) {
+              stageManager.commitStep(step.value.path);
+              const decision = yield step.value;
               await stageManager.abortPending();
-              iter = await generator.next(decision);
+              step = await generator.next(decision);
             }
             stageManager.commitStep(null);
             await stageManager.flush();
-            return iter.value;
+            return step.value;
           } finally {
             try {
               await generator.return();
@@ -70,10 +58,8 @@ export function stagePlugin(): StagePlugin {
             }
           }
         };
-
         return session;
       };
-
       return story;
     },
   };

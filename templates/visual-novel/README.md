@@ -71,13 +71,19 @@ npx mdstory build story.md -t visual-novel
 
 Stage helper 由 `stagePlugin()` 提供，默认模板与 CLI 不提供。所有 stage helper 只记录动作，不渲染内容。
 
-Section 渲染时，stage helper 将动作追加到当前 section 的 action 列表。Step 生成且 session snapshot 保存后，管理器基于上一份 `$stage` 推演该列表（忽略 `{{wait}}`，不调用适配器），得到当前 section 的最终状态并写入当前 scope 层的 `$stage`，随后按顺序调用宿主适配器重放动作。重放不修改 `$stage`。
+Section 渲染时，stage helper 按出现顺序记录动作。Step 生成且 session snapshot 保存后，管理器逐个处理动作，将改动写入所属 scope 的 `$stage`，同时生成重放列表。全部改动写完后，管理器按顺序调用宿主适配器。重放不修改 `$stage`。
 
-除 `{{wait}}` 外，重放不等待适配器返回的 Promise；背景切换、sprite 创建与移动可同时进行，被拒绝的 Promise 会作为 stage 错误抛出。`{{wait}}` 通过 `AbortController` 等待，计时结束或中止后继续执行后续动作。翻页时中止等待，旧重放中的剩余动作仍按顺序调用适配器，完成后调用可选的 `finishAnimations()`，再进入下一节。`$stage` 记录推演后的最终状态，正常播放与提前翻页得到一致的最终 stage 状态。
+除 `{{wait}}` 外，重放不等待适配器返回的 Promise。背景切换、sprite 创建与移动可同时进行，被拒绝的 Promise 会作为 stage 错误抛出。`{{wait}}` 通过 `AbortController` 等待。翻页时中止等待，旧重放中的剩余动作仍按顺序调用适配器，完成后调用可选的 `finishAnimations()`，再进入下一节。正常播放与提前翻页得到一致的最终 stage 状态。
 
-`{{stage}}` 将当前 section 设为新 stage 的拥有者；当前 stage 尚无拥有者时，首次 stage 动作所在 section 成为其拥有者。Sprite 归属于当前 stage，不因创建或修改它的子 section 退出而删除；stage 所属 section 退出时，管理器清空该 stage 的 sprite，并对可见 sprite 调用 `deleteSprite`，背景保持当前值。`{{stage}}` 创建新 stage 时会清空原 stage 的背景并删除其可见 sprite。同名 sprite 再次创建时，若旧 sprite 可见，先调用 `deleteSprite`，再创建新 sprite 并置于最上层。
+`{{stage}}` 在当前 section 创建或替换一层。背景与 sprite 操作写入当前路径上最近的已有层。路径上还没有层时，管理器在故事根节点（`scopes[""]`）隐式建层，因此这些修改会跨一级章节保留。
 
-`$stage` 写入当前 section 的 scope 层，写入发生在 session snapshot 之后。`session.save()` 保存推演前的 scope：当前 section 本层的 `$stage` 不在本次 snapshot 中，祖先层已写入的 `$stage` 随存档保存。恢复存档时，管理器以最近的祖先 `$stage` 作为 stage 基线，通过适配器重建其中的背景与可见 sprite，再重新渲染当前 section 计算新的 `$stage`。宿主适配器的实际显示与动画状态不写入存档。
+每个 scope 的 `$stage` 只保存本层增量。未设置 `background` 时继承外层背景，设为 `null` 时清空背景。`sprites` 是按创建顺序保存改动的 Map，包含 `asset` 的条目表示创建或替换，只含位置等字段的条目表示修改，`null` 表示删除。
+
+读取时沿当前路径从外向内合并，遇到 `isolated=true` 就先清空已继承的状态，再合并本层及更内层的改动。删除继承的 sprite 只在本层遮住它。Section 退出后，其层不再参与合并，外层状态自然恢复。最后一层退出时清空背景和 sprite。
+
+Sprite 归属于当前 stage，不因创建或修改它的子 section 退出而删除。同名 sprite 再次创建时，若旧 sprite 可见，先调用 `deleteSprite`，再创建新 sprite 并置于最上层。
+
+`session.save()` 保存当前 section 渲染前的 scope。恢复存档时，管理器沿当前路径合并各层的 `$stage`，通过适配器重建背景与可见 sprite，再重新渲染当前 section。宿主适配器的实际显示与动画状态不写入存档。
 
 ### `{{#preset}}` 与 `{{stage}}`
 
@@ -101,10 +107,11 @@ Section 渲染时，stage helper 将动作追加到当前 section 的 action 列
 | --------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `{{#preset "name"}}...{{/preset}}`            | 在当前 section 的 scope 层定义或更新名为 `name` 的预设；块内的 stage helper 记录为操作序列，不立即执行。`name` 必须是字符串，不能在另一个预设内定义预设。           |
 | `{{#preset "name" use="base"}}...{{/preset}}` | 以预设 `base` 操作序列的副本作为新预设的初始内容，块内的操作追加在其后，修改不影响 `base`。预设从当前 section 及其祖先的 scope 层查找；找不到 `base` 时抛错。       |
-| `{{stage}}`                                   | 创建空 stage：清空当前 stage 的背景并删除其可见 sprite。                                                                                                            |
-| `{{stage use="name"}}`                        | 创建以预设 `name` 初始化的 stage：先清空当前 stage，再把预设 `name` 的操作序列追加到当前 section 的动作列表并按顺序重放。预设查找方式与上面相同，找不到预设时抛错。 |
+| `{{stage}}`                                   | 在当前 section 创建或替换一层，默认继承外层的 background 与 sprite。无外层时从空状态开始。                                                                         |
+| `{{stage use="name"}}`                        | 创建新 stage，并按顺序应用预设 `name` 的操作序列。预设查找方式与上面相同，找不到预设时抛错。                                                                       |
+| `{{stage isolated=true}}`                     | 创建 isolated 的新 stage，不继承外层 stage，从空状态开始。可和 `use` 一起使用。                                                                                     |
 
-预设定义不产生 stage 动作。`{{stage}}` 与 `{{stage use="..."}}` 可和其他 stage helper 混写，执行顺序与模板中的出现顺序一致；`use` 可省略。
+预设定义不产生 stage 动作。`{{stage}}`、`{{stage use="..."}}` 与 `{{stage isolated=true}}` 可和其他 stage helper 混写，执行顺序与模板中的出现顺序一致；`use` 与 `isolated` 均可省略。
 
 ### `{{background}}`
 
@@ -127,7 +134,7 @@ Section 渲染时，stage helper 将动作追加到当前 section 的 action 列
 | `duration`     | 渐变时长，单位毫秒；只能与 `transition="fade"` 一起使用 |
 
 - 背景铺满整个画面，位于所有 sprite 和文字框下方。
-- 背景在动作重放时设置；离开 section 不会恢复或清空背景，背景保持到后续 `{{background}}` 修改、`{{stage}}` 创建新 stage 或重新开始播放。
+- 背景在动作重放时设置；离开子 section 不会修改外层 stage 的背景，内层 stage 的覆盖随内层退出恢复。顶层 stage 所属 section 退出时清空背景，后续可通过 `{{background}}` 重新设置。
 - 除 Asset 与 `null` 之外的任何值（包括不传参数）都会抛错；`transition` 只接受 `"fade"` 与 `"none"`。
 - `duration` 必须是正的有限毫秒数，并且必须搭配 `transition="fade"`，否则抛错；不传时默认 600 毫秒。
 - 渐变时新背景位于旧背景下方，旧背景逐渐变透明；新背景加载完成之前，旧背景保持不透明，不会闪出空白。
@@ -196,7 +203,7 @@ Section 渲染时，stage helper 将动作追加到当前 section 的 action 列
 | 第一个位置参数 | Sprite 名称，字符串 |
 
 - 删除不存在的 sprite 不会抛错；可在当前 stage 后续不再需要该 sprite 时提前删除。
-- Sprite 可见时调用适配器 `deleteSprite`；隐藏中的 sprite 只从 `$stage` 移除，不调用适配器。
+- 删除可见 sprite 时调用适配器 `deleteSprite`。删除隐藏中的 sprite 时只在本层记录删除操作。
 
 ### `{{wait}}`
 
@@ -213,7 +220,7 @@ Section 渲染时，stage helper 将动作追加到当前 section 的 action 列
 | 第一个位置参数 / `duration` | 等待时长，非负的有限毫秒数 |
 
 - `{{wait}}` 只暂停当前重放中排在它后面的动作，不延迟当前 section 的文字显示，也不阻止玩家翻页。
-- 翻页或停止播放会中止等待，当前及后续等待立即结束。
+- 翻页时跳过剩余等待，按顺序执行后续动作。停止播放时取消后续动作，并清理仍在画面上的 sprite。
 
 ## 宿主适配器与生命周期
 
