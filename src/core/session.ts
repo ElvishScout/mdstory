@@ -18,6 +18,8 @@ export interface StorySessionData {
   scopes: Record<string, Scope>;
   /** `null` = nowhere (session not started / finished); `""` = root; `"a.b"` = nested section. */
   currentPath: string | null;
+  /** Full path of the selected descendant while rendering an intermediate section. */
+  pendingTarget?: string;
 }
 
 /**
@@ -154,6 +156,9 @@ function validateSessionDataShape(data: unknown, label: string): asserts data is
   if (!(data.currentPath === null || typeof data.currentPath === "string")) {
     throw new TypeError(`${label} currentPath must be a string or null.`);
   }
+  if (data.pendingTarget !== undefined && typeof data.pendingTarget !== "string") {
+    throw new TypeError(`${label} pendingTarget must be a string.`);
+  }
   if (!isRecord(data.scopes)) {
     throw new TypeError(`${label} scopes must be an object.`);
   }
@@ -164,11 +169,18 @@ function validateSessionDataShape(data: unknown, label: string): asserts data is
   }
 }
 
-function validateCurrentPath(story: Story<any>, currentPath: string | null, scopes: Record<string, Scope>): void {
-  if (currentPath === null || currentPath === "") {
+function validateSessionPaths(story: Story<any>, { currentPath, pendingTarget, scopes }: StorySessionData): void {
+  const path = currentPath === null ? null : keyToPath(currentPath);
+  if (pendingTarget !== undefined) {
+    const target = keyToPath(pendingTarget);
+    const isDescendant = path !== null && target.length > path.length && commonPrefixLength(path, target) === path.length;
+    if (!isDescendant || !story.root.walk(target)) {
+      throw new Error(`Invalid pending target: ${pendingTarget}`);
+    }
+  }
+  if (!path?.length) {
     return;
   }
-  const path = keyToPath(currentPath);
   if (!story.root.walk(path)) {
     throw new Error(`Saved section not found: ${currentPath}`);
   }
@@ -553,7 +565,10 @@ export class StorySession<T extends readonly Plugin[] = []> {
       }
       this.data = { scopes, currentPath: cloned.currentPath };
       this.data.scopes[""] ??= {};
-      validateCurrentPath(story, this.data.currentPath, this.data.scopes);
+      if (cloned.pendingTarget !== undefined) {
+        this.data.pendingTarget = cloned.pendingTarget;
+      }
+      validateSessionPaths(story, this.data);
     } else {
       this.data = { scopes: {}, currentPath: null };
       // Invariant: the root layer always exists, so a {@link LayeredScopeView} is never
@@ -619,6 +634,10 @@ export class StorySession<T extends readonly Plugin[] = []> {
       return null;
     }
     if (target === undefined) {
+      // An intermediate section can redirect or end a jump. Otherwise keep its destination.
+      if (this.data.pendingTarget !== undefined) {
+        return keyToPath(this.data.pendingTarget);
+      }
       // Fall through: find next section in tree
       const current = this.story.root.walk(currentPath);
       if (!current) {
@@ -790,7 +809,8 @@ export class StorySession<T extends readonly Plugin[] = []> {
       // `null` → enter root; `""` → enter root; `"a"` → enter "a" from root.
       const savedPath: string[] | null = this.data.currentPath !== null ? keyToPath(this.data.currentPath) : null;
       let currentPath: string[] | null = savedPath === null ? null : parentOf(savedPath);
-      let targetPath: string[] | null = savedPath ?? [];
+      let targetPath: string[] | null =
+        this.data.pendingTarget !== undefined ? keyToPath(this.data.pendingTarget) : savedPath ?? [];
       // The first entry lands on the saved section: skip its init to preserve the saved scope.
       let resumePath: string[] | null = savedPath;
 
@@ -817,12 +837,17 @@ export class StorySession<T extends readonly Plugin[] = []> {
         }
 
         // ── Enter: one section per iteration ──
-        // The host decides the next target, so the rest of the plan is re-planned.
+        // Keep the resolved target across intermediate renders and save/restore.
         const [nextPath] = plan.enters;
         if (!nextPath) {
           continue;
         }
         this.data.currentPath = pathToKey(nextPath);
+        if (targetPath && nextPath.length < targetPath.length) {
+          this.data.pendingTarget = pathToKey(targetPath);
+        } else {
+          delete this.data.pendingTarget;
+        }
         const view = resumePath !== null ? this.layeredScope(nextPath) : await this.initSection(nextPath);
         resumePath = null;
 
@@ -837,7 +862,7 @@ export class StorySession<T extends readonly Plugin[] = []> {
         // Commit the checkpoint once this section has rendered. It stays in
         // place until the next section renders, so `save()` during transitions
         // or after stopping returns this coherent decision point.
-        this.snapshot = { scopes: snapshotScopes, currentPath: pathToKey(nextPath) };
+        this.snapshot = { ...this.data, scopes: snapshotScopes };
         const decision = yield { ...renderResult, path: view.path };
         if (decision === undefined || decision === null) {
           throw new TypeError("play(): next() requires a StoryDecision once the story has been rendered.");
@@ -847,6 +872,7 @@ export class StorySession<T extends readonly Plugin[] = []> {
       }
       // The story ended normally: save() falls back to the final live state.
       this.data.currentPath = null;
+      delete this.data.pendingTarget;
       this.snapshot = null;
       this.state = "finished";
     } finally {
@@ -905,8 +931,8 @@ export class StorySession<T extends readonly Plugin[] = []> {
     // state, and the checkpoint stays available while advancing or stopped.
     if (this.snapshot !== null) {
       return wrap({
+        ...this.snapshot,
         scopes: { ...this.data.scopes, ...this.snapshot.scopes },
-        currentPath: this.snapshot.currentPath,
       });
     }
     // `wrap` rebuilds every plain object and array and copies anything it does

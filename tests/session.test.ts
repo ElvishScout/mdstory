@@ -893,6 +893,80 @@ scope:
 describe("navigation choices", () => {
   const STORY = '# a {#a}\n\n{{#nav}}go{{/nav}}\n{{#nav null}}end{{/nav}}\n';
 
+  it("keeps the selected branch when auto-advancing through its parent", async () => {
+    const story = await makeHtmlStory(`\
+# 序章
+## 雾中的信号 {#intro}
+
+{{#nav "tower"}}登上灯塔{{/nav}}
+{{#nav "boat"}}划向暗礁{{/nav}}
+
+# 转折
+## 空荡的灯室 {#tower}
+## 十年前的渔船 {#boat}
+`);
+    const steps = await drive(story.play(HTML_OPTIONS), (step) => {
+      if (!step.navs.length) return { type: "continue" };
+      const data = new FormData();
+      data.set("@target", step.navs[1].target!);
+      return { type: "continue", data };
+    });
+
+    expect(steps.map((step) => step.path.join("."))).toEqual(["", "序章", "序章.intro", "转折", "转折.boat"]);
+  });
+
+  it("resumes a deep jump after saving at an intermediate input", async () => {
+    const story = await makeStory(`\
+# Port {#port}
+
+{{input "string" name=""}}
+
+## Docks {#docks}
+### Tower {#tower}
+### Boat {#boat}
+
+Hello {{name}}.
+`);
+    const session = story.session();
+    const gen = session.play(OPTIONS);
+    await gen.next();
+    await gen.next({ type: "continue", data: { target: "boat" } });
+    const saved = session.save();
+    await gen.return();
+
+    const resumed = story.session(saved);
+    const player = resumed.play(OPTIONS);
+    expect(await player.next()).toMatchObject({ value: { path: ["port"] } });
+    await player.next({ type: "continue", data: { inputs: { name: "Ada" } } });
+    expect(await player.next({ type: "continue" })).toMatchObject({
+      value: { path: ["port", "docks", "boat"], text: expect.stringContaining("Hello Ada.") },
+    });
+    expect(resumed.save()).not.toHaveProperty("pendingTarget");
+    expect((await player.next({ type: "continue" })).done).toBe(true);
+  });
+
+  it("only restores a pending jump to an existing descendant", async () => {
+    const story = await makeStory("# Port {#port}\n## Boat {#boat}\n# Tower {#tower}");
+    const saved = { currentPath: "port", scopes: { "": {}, port: {} } };
+    for (const pendingTarget of ["port", "tower", "port.missing"]) {
+      expect(() => story.session({ ...saved, pendingTarget })).toThrow(/Invalid pending target/);
+    }
+  });
+
+  it("lets an intermediate section redirect or end a pending jump", async () => {
+    const story = await makeStory("# Port {#port}\n## Tower {#tower}\n## Boat {#boat}");
+    for (const target of ["tower", null]) {
+      const gen = story.play(OPTIONS);
+      await gen.next();
+      expect(await gen.next({ type: "continue", data: { target: "boat" } })).toMatchObject({
+        value: { path: ["port"] },
+      });
+      const result = await gen.next({ type: "continue", data: { target } });
+      expect(result).toMatchObject(target === null ? { done: true } : { value: { path: ["port", "tower"] } });
+      await gen.return();
+    }
+  });
+
   it("throws when a choice without a target is picked", async () => {
     const gen = (await makeStory(STORY)).session().play(OPTIONS);
     await gen.next(); // root
