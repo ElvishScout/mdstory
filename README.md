@@ -177,9 +177,11 @@ The paragraph is removed from the template and names the Section. An attrs parag
 
 ### Scope & Variables
 
-Variables live in scope layers. The root layer comes from frontmatter; every child Section has its own layer, initialized by `data()` each time the Section is entered.
+Each session has its own root layer, initialized from frontmatter. Every child Section has a local layer, initialized by the values returned from `data()` each time the Section is entered.
 
-Layers form a stack from the root to the current Section. Reads return the nearest matching key. Writes modify the layer that already owns the key, or the current Section's layer when no layer owns it.
+Reads and ordinary writes use the nearest layer that defines the key. If no layer defines it, `{{set}}`, submitted `{{input}}` values and assignments in hooks create it in the session root. For example, `{{set hasKey=true}}` makes a new flag available in later chapters without a frontmatter declaration.
+
+Use `{{set :name=value}}`, `{{input :name=default}}` or a key returned from `data()` to declare a local variable. The Section and its descendants can read and update that variable until the Section exits.
 
 ```markdown
 ## The Dungeon {#dungeon}
@@ -190,8 +192,10 @@ export default {
     return { difficulty: 3 };
   },
   onEnter() {
-    // Write to the current layer
-    this.entered = true;
+    // Update the local variable declared by data()
+    this.difficulty += 1;
+    // Create a session variable on the first visit
+    this.visitedDungeon = true;
     // Modify flags in the root layer
     this.flags.dungeon = true;
   },
@@ -199,7 +203,7 @@ export default {
 </script>
 ```
 
-A key returned by `data()` shadows an ancestor key for the rest of the Section's stay.
+A local declaration shadows an ancestor's value of the same name. Leaving the Section reveals the ancestor's value again.
 
 ### Built-in helpers
 
@@ -278,7 +282,7 @@ Each `<script>` block is an ES module whose default export is the section module
 | `onEnter` | `({ scope }, env)`         | After `data()` returns          |
 | `onLeave` | `({ scope, target }, env)` | Leaving Section / story end     |
 
-`this` is a proxy over the scope layers: reads find the nearest key in the layers and then fall back to the story's `assets`; writes modify the owning layer. Both `this.flags.x = true` and `this.health = 50` persist. The `scope` parameter is the same object; arrow functions do not receive a `this` binding and read the context from `scope` instead. The Section's template renders against the same object, so a hook and the template that follows it read one context.
+`this` is a proxy over the scope layers. Reads find the nearest key and then fall back to the story's `assets`. Assignments such as `this.health = 50` update the nearest owner or create the variable in the session root. A nested assignment such as `this.flags.x = true` requires an existing `flags` object. The `scope` parameter is the same object. Arrow functions can use `scope` to access the context that the Section's template will read.
 
 `env` is the second hook argument. It holds host-provided objects from `PlayOptions.env`, shared by all hooks and helpers for one play loop. The host supplies it again on every play and it is not included in save/load; store story state in scope variables. `target` is the dot-separated navigation destination, or `null` when the story ends.
 

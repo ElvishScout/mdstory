@@ -9,7 +9,7 @@ function makeView(assets?: Scope) {
 }
 
 describe("LayeredScopeView context", () => {
-  it("cascades reads and writes to the nearest owning layer", () => {
+  it("updates existing owners and creates new context keys at the root", () => {
     const { view, root, leaf } = makeView();
     const context = view.context();
 
@@ -18,10 +18,12 @@ describe("LayeredScopeView context", () => {
     expect(context.missing).toBeUndefined();
 
     context.name = "changed";
+    context.local = "updated";
     context.fresh = 42;
 
     expect(root.name).toBe("changed");
-    expect(leaf).toEqual({ local: "leaf", fresh: 42 });
+    expect(root.fresh).toBe(42);
+    expect(leaf).toEqual({ local: "updated" });
   });
 
   it("answers prototype members, so the context can be compared and stringified", () => {
@@ -43,17 +45,17 @@ describe("LayeredScopeView context", () => {
 
   it("keeps scope values ahead of assets and never writes to them", () => {
     const assets = { bg: "asset-bg", name: "asset-name" };
-    const { view, leaf } = makeView(assets);
+    const { view, root, leaf } = makeView(assets);
     const context = view.context();
 
     expect(context.bg).toBe("asset-bg");
     expect(context.name).toBe("root");
     expect(Object.keys(context)).toEqual(["bg", "name", "items", "local"]);
 
-    // A write shadows the asset in the leaf layer; deleting it uncovers the asset again.
+    // An asset is a read fallback. Assigning its name creates a root variable.
     context.bg = "written";
     expect(context.bg).toBe("written");
-    expect(leaf.bg).toBe("written");
+    expect(root.bg).toBe("written");
 
     delete context.bg;
     expect(context.bg).toBe("asset-bg");
@@ -95,6 +97,22 @@ describe("LayeredScopeView context", () => {
 });
 
 describe("LayeredScopeView access methods", () => {
+  it("respects an undefined owner, creates plain keys at the root and explicit locals at the leaf", () => {
+    const root = { count: 10 };
+    const parent = { count: undefined };
+    const leaf = {};
+    const view = new LayeredScopeView(["a", "b"], [root, parent, leaf]);
+
+    view.set("count", 1);
+    view.set("global", 2);
+    view.set("local", 3, false);
+    view.set("local", 4);
+
+    expect(root).toEqual({ count: 10, global: 2 });
+    expect(parent).toEqual({ count: 1 });
+    expect(leaf).toEqual({ local: 4 });
+  });
+
   it("cascades through the layers by default", () => {
     const { view, root, leaf } = makeView();
 

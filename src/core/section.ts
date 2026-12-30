@@ -52,12 +52,12 @@ export interface LeaveHookParam extends HookParam {
  * (`data` / `onEnter` / `onLeave`) plus the custom `helpers` visible to this
  * Section and its descendants.
  *
- * Each hook is invoked with the section's render context bound as `this`
- * (reads cascade up the scope layers, then fall back to the story's assets;
- * writes go to the owning layer), so hooks declared with `function` or method
- * shorthand can use `this` directly. The same context is also passed as
- * {@link HookParam.scope} for hooks that prefer destructuring the parameter
- * (e.g. arrow functions).
+ * Each hook is invoked with the section's render context bound as `this`,
+ * so hooks declared with `function` or method shorthand can use `this` directly.
+ * Reads cascade up the scope layers and fall back to the story's assets.
+ * Assignments update the nearest owner or create a key in the session root.
+ * The same context is passed as {@link HookParam.scope} for hooks that prefer
+ * destructuring the parameter (e.g. arrow functions).
  *
  * Every hook and every helper additionally receives the host-provided
  * environment (from {@link PlayOptions.env}) as its second argument, shared

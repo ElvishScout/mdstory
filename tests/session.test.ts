@@ -83,7 +83,7 @@ Some content.
 
     await gen.return();
 
-    expect(session.save().scopes.Start.left).toBeUndefined();
+    expect(session.save().scopes[""].left).toBeUndefined();
   });
 
   it("fires onLeave when the story ends normally", async () => {
@@ -101,7 +101,8 @@ Some content.
     const end = await gen.next({ type: "end" });
 
     expect(end.done).toBe(true);
-    expect(session.save().scopes.Start.left).toBe(true);
+    expect(session.save().scopes[""].left).toBe(true);
+    expect(session.save().scopes.Start.left).toBeUndefined();
   });
 
   it("throws when next() is called without a result", async () => {
@@ -235,7 +236,7 @@ second {{fromStart}} {{local}}
     expect(steps[2].text.trim()).toBe("second start second");
   });
 
-  it("keeps a page's writes out of the next page", async () => {
+  it("shares new hook variables across pages and keeps data() variables local", async () => {
     const story = await makeStory(`\
 # Start
 
@@ -243,8 +244,12 @@ second {{fromStart}} {{local}}
 
 <script>
 export default {
+  data() {
+    return { local: "" };
+  },
   onEnter() {
     this.local = "first";
+    this.shared = "shared";
   },
 };
 </script>
@@ -253,21 +258,17 @@ first
 
 ---
 
-second {{local}}
+second {{shared}} {{local}}
 `);
 
     const steps = await drive(story.session().play(OPTIONS), () => ({ type: "continue" as const }));
 
     expect(steps.map((step) => step.path.length)).toEqual([0, 1, 2, 2]);
-    expect(steps[3].text.trim()).toBe("second");
+    expect(steps[3].text.trim()).toBe("second shared");
   });
 
-  it("submits a page's inputs when the page is left", async () => {
+  it("shares submitted inputs across pages without a frontmatter declaration", async () => {
     const story = await makeStory(`\
----
-scope:
-  name: hero
----
 # Start
 
 ---
@@ -717,10 +718,50 @@ Some content.
 });
 
 // ---------------------------------------------------------------------------
-// local scope writes
+// Scope writes across sections
 // ---------------------------------------------------------------------------
 
-describe("local scope writes in a play loop", () => {
+describe("scope writes in a play loop", () => {
+  it("keeps new keys across chapters and save/load while respecting nearer declarations", async () => {
+    const story = await makeStory(`\
+# Chapter {#chapter}
+
+{{set :count=1}}
+
+## Chest {#chest}
+
+{{set hasKey=true count=2}}
+{{input "string" name=""}}
+{{input "string" :note=""}}
+
+# Door {#door}
+
+{{#if hasKey}}Welcome, {{name}}!{{/if}}
+`);
+    const session = story.session();
+    const gen = session.play(OPTIONS);
+    await gen.next(); // root
+    await gen.next({ type: "continue" }); // chapter
+    await gen.next({ type: "continue" }); // chest
+    expect(session.save().scopes[""]).toEqual({});
+    expect(session.data.scopes[""]).toEqual({ hasKey: true });
+    expect(session.data.scopes.chapter.count).toBe(2);
+
+    const inputs = { name: "Ada", note: "private", ":hint": "local" };
+    const door = await gen.next({ type: "continue", data: { inputs } });
+    const expectedDoor = { done: false, value: { path: ["door"], text: expect.stringContaining("Welcome, Ada!") } };
+    expect(door).toMatchObject(expectedDoor);
+    expect(session.data.scopes["chapter.chest"]).toEqual({ note: "private", hint: "local" });
+    const saved = session.save();
+    expect(saved.scopes[""]).toEqual({ hasKey: true, name: "Ada" });
+    await gen.return();
+
+    const resumed = story.session(saved).play(OPTIONS);
+    expect(await resumed.next()).toMatchObject(expectedDoor);
+    await resumed.return();
+    expect(story.session().data.scopes[""]).toEqual({});
+  });
+
   it("writes a colon-prefixed set into the section's own layer, leaving the owning ancestor untouched", async () => {
     const story = await makeStory(`\
 ---

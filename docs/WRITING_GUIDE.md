@@ -129,25 +129,25 @@ A helper runs synchronously, called as `fn.call(scope, param, env)`; a promise i
 
 A hook sees the render context as `this` and as the `scope` parameter: one object, the one the Section's template renders against. Reads walk up the scope layers and then fall back to the story's assets (§9.1).
 
-| Operation                            | Key owned by an ancestor layer | Key not owned by any layer    |
+| Operation                            | Key exists on the active path  | Key not owned by any layer    |
 | ------------------------------------ | ------------------------------ | ----------------------------- |
-| read `this.key`                      | nearest owning layer           | `undefined`                   |
-| `this.key = value`                   | writes to the owning layer     | writes to the current layer   |
+| read `this.key`                      | nearest owning layer           | matching asset or `undefined` |
+| `this.key = value`                   | writes to the nearest owner    | writes to the root layer      |
 | `delete this.key`                    | deletes from the owning layer  | no effect                     |
-| `{{set name=value}}`                 | writes to the owning layer     | writes to the current layer   |
+| `{{set name=value}}`                 | writes to the nearest owner    | writes to the root layer      |
 | `{{set :name=value}}`                | writes to the current layer    | writes to the current layer   |
-| `{{input name=default}}` submission  | writes to the owning layer     | writes to the current layer   |
+| `{{input name=default}}` submission  | writes to the nearest owner    | writes to the root layer      |
 | `{{input :name=default}}` submission | writes to the current layer    | writes to the current layer   |
 | `data()` return value                | merged into the current layer  | merged into the current layer |
 
-A key returned by `data()` shadows an ancestor key for the rest of the Section's stay, and a later `this.key = value` in that Section updates the local layer.
+New variables are global to the current session by default. A key returned by `data()` or declared with `:name` shadows an ancestor key for the rest of the Section's stay. Ordinary writes in that Section and its descendants update the nearest declaration.
 
 Nested objects are read through the chain before they are written: initialize an object such as a flag bag in the frontmatter `scope` or in an ancestor's `data()` before a descendant assigns a property to it.
 
 ```js
 // the root scope holds flags: {}
 this.flags.started = true; // updates flags in the root layer
-this.localCount = 1; // creates localCount in the current layer
+this.hasKey = true; // creates hasKey in the root layer if no scope defines it
 ```
 
 One variable name denotes one thing, in one naming style, across the whole story.

@@ -89,15 +89,15 @@ describe("renderTemplate set helper", () => {
     expect(scope).toEqual({ n: 2, fresh: "x" });
   });
 
-  it("writes to the layer that owns the key", () => {
+  it("updates a local owner and creates an unprefixed key at the root", () => {
     const root = { n: 1 };
-    const leaf = {};
+    const leaf = { n: 0 };
     const view = new LayeredScopeView(["a"], [root, leaf]);
 
     renderTemplate(compileTemplate(`{{set n=2 fresh=3}}`, "markdown"), view, { adapter: plainAdapter });
 
-    expect(root).toEqual({ n: 2 });
-    expect(leaf).toEqual({ fresh: 3 });
+    expect(root).toEqual({ n: 1, fresh: 3 });
+    expect(leaf).toEqual({ n: 2 });
   });
 
   it("writes to the section scope even inside a block", () => {
@@ -115,7 +115,7 @@ describe("renderTemplate set helper", () => {
     expect(result.text).toBe("ab");
   });
 
-  it("writes each hash entry into the leaf layer", () => {
+  it("resolves local and plain keys independently in the same set tag", () => {
     const root = { n: 1 };
     const leaf = {};
     const view = new LayeredScopeView(["a"], [root, leaf]);
@@ -125,8 +125,8 @@ describe("renderTemplate set helper", () => {
     });
 
     expect(result.text).toBe("2|3");
-    expect(root).toEqual({ n: 1 });
-    expect(leaf).toEqual({ n: 2, fresh: 3 });
+    expect(root).toEqual({ n: 1, fresh: 3 });
+    expect(leaf).toEqual({ n: 2 });
   });
 
   it("renders nothing for a colon-prefixed key", () => {

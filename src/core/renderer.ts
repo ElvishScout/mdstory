@@ -217,10 +217,8 @@ function builtinHelpers(view: LayeredScopeView, collectors: Collectors, adapter:
       const param = readCall(rawArgs, this);
       for (const [key, value] of Object.entries(param.options)) {
         const { name, local } = parseScopeKey(key);
-        // One write: the root context reads through the view, so the
-        // expressions that follow already see the value. A plain key updates
-        // the layer that owns it; a `:key` writes the leaf layer alone, so an
-        // ancestor owner keeps its value for the rest of the session.
+        // Later expressions read through the same view. Plain keys update the
+        // nearest owner or start at the root. A `:key` always writes locally.
         view.set(name, value, !local);
       }
     },

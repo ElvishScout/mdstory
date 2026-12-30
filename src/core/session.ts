@@ -264,9 +264,9 @@ function refuseWrite(action: string, prop?: PropertyKey): never {
 /**
  * Layered view over the scope layers from the root down to one section.
  *
- * Reads cascade from the leaf layer upwards; writes go to the nearest layer
- * that already owns the key, or to the leaf layer when none does. The root
- * layer always exists, so a view is never empty and no write is ever dropped.
+ * Reads cascade from the leaf layer upwards. Writes go to the nearest layer
+ * that owns the key. New keys default to the session's root layer, which
+ * always exists.
  *
  * The access methods take `deep: false` to touch the leaf layer only.
  */
@@ -316,12 +316,12 @@ export class LayeredScopeView {
     return layer !== null ? layer[key] : undefined;
   }
 
-  /** `deep: false` always writes the leaf layer. Dangerous keys are ignored. */
+  /** Update the nearest owner or create the key at the root. `deep: false` always writes locally. */
   set(key: string, value: unknown, deep: boolean = true): void {
     if (isDangerousKey(key)) {
       return;
     }
-    const layer = this.ownerLayer(key, deep) ?? this.layers[this.layers.length - 1];
+    const layer = deep ? (this.ownerLayer(key) ?? this.layers[0]) : this.layers[this.layers.length - 1];
     layer[key] = value;
   }
 
@@ -603,8 +603,8 @@ export class StorySession<T extends readonly Plugin[] = []> {
       data = decision.data;
     }
 
-    // Apply inputs to the nearest owning scope layer, or to the current
-    // Section's layer alone for fields declared with a `:name` key.
+    // Plain inputs follow the same owner-or-root rule as {{set}}. A :name
+    // declaration or submission always targets the current Section.
     if (data.inputs) {
       const localInputs = new Set(renderResult.inputs.filter((field) => field.local).map((field) => field.name));
       for (const [rawName, value] of Object.entries(data.inputs)) {

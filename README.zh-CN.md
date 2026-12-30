@@ -177,9 +177,11 @@ scope:
 
 ### 作用域与变量
 
-变量保存在 scope 层中。根层来自 frontmatter；每个子 Section 拥有自己的层，在每次进入时由 `data()` 初始化。
+每个会话都有独立的根层，由 frontmatter 初始化。每个子 Section 拥有自己的局部层，每次进入时用 `data()` 的返回值初始化。
 
-各层从根到当前 Section 组成一个栈。读取时返回最近的同名 key；写入时修改已经拥有该 key 的层，没有层拥有时写入当前 Section 的层。
+读取和普通赋值都从当前 Section 向上查找最近的同名变量。如果整条路径上都没有这个变量，`{{set}}`、`{{input}}` 提交和 hook 中的赋值都会在会话根层创建它。例如，`{{set hasKey=true}}` 首次创建的标记可以在后续章节直接使用，无需在 frontmatter 中预先声明。
+
+用 `{{set :name=value}}`、`{{input :name=default}}` 或 `data()` 返回的字段声明局部变量。在离开该 Section 之前，它和它的子 Section 都可以读取和修改这个变量。
 
 ```markdown
 ## 地下城 {#dungeon}
@@ -190,8 +192,10 @@ export default {
     return { difficulty: 3 };
   },
   onEnter() {
-    // 写入当前层
-    this.entered = true;
+      // 更新 data() 声明的局部变量
+      this.difficulty += 1;
+      // 首次进入时在会话根层创建变量
+      this.visitedDungeon = true;
     // 修改 root 层的 flags
     this.flags.dungeon = true;
   },
@@ -199,7 +203,7 @@ export default {
 </script>
 ```
 
-`data()` 返回的 key 在该 Section 停留期间遮蔽祖先的同名 key。
+局部变量会遮蔽祖先层的同名变量。离开该 Section 后，祖先层的值重新可见。
 
 ### 内置 helper
 
@@ -278,7 +282,7 @@ export default {
 | `onEnter` | `({ scope }, env)`         | `data()` 返回后            |
 | `onLeave` | `({ scope, target }, env)` | 离开 Section / 故事结束时  |
 
-`this` 是包裹各 scope 层的 Proxy：读取时沿层查找最近的 key，找不到再回退到故事的 `assets`；写入时修改拥有该 key 的层。`this.flags.x = true` 和 `this.health = 50` 都能持久化。参数中的 `scope` 与 `this` 是同一个对象；箭头函数接收不到 `this` 绑定，从 `scope` 参数读取上下文。该 Section 的模板也渲染在同一个对象上，因此 hook 和随后的模板读取同一个上下文。
+`this` 是包裹各 scope 层的 Proxy。读取时查找最近的同名变量，找不到再回退到故事的 `assets`。`this.health = 50` 会更新最近的同名变量，找不到时在会话根层创建。给嵌套属性赋值（如 `this.flags.x = true`）需要先初始化 `flags` 对象。参数中的 `scope` 与 `this` 是同一个对象。箭头函数可以通过 `scope` 访问随后渲染模板时使用的上下文。
 
 `env` 是 hook 的第二个参数，保存宿主通过 `PlayOptions.env` 提供的对象，在一次 play 循环期间由所有 hook 和 helper 共享。宿主每次 play 都会重新提供 `env`，它不参与存档/读档；故事状态存放在 scope 变量中。`target` 是导航目标的点分路径，故事结束时为 `null`。
 
