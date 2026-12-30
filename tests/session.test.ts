@@ -1,8 +1,8 @@
-import { describe, it, expect } from "vitest";
+import { describe, it, expect, expectTypeOf } from "vitest";
 import { parseStorySource } from "../src/core/parser.js";
 import { compileStory } from "../src/core/compiler.js";
 import { fromCompiled } from "../src/core/story.js";
-import { StorySession } from "../src/core/session.js";
+import { StorySession, type StorySessionState } from "../src/core/session.js";
 import { drive } from "./drive.js";
 
 // ---------------------------------------------------------------------------
@@ -83,10 +83,13 @@ Some content.
 
     await gen.return();
 
+    expect(session.state).toBe("idle");
+    expect(session.data.currentPath).toBe("Start");
+    expect(session.save().currentPath).toBe("Start");
     expect(session.save().scopes[""].left).toBeUndefined();
   });
 
-  it("fires onLeave when the story ends normally", async () => {
+  it("fires onLeave and clears the current path when the story ends normally", async () => {
     const story = await makeStory(`\
 # Start
 ${LEAVE_SCRIPT}
@@ -101,8 +104,33 @@ Some content.
     const end = await gen.next({ type: "end" });
 
     expect(end.done).toBe(true);
-    expect(session.save().scopes[""].left).toBe(true);
-    expect(session.save().scopes.Start.left).toBeUndefined();
+    expect(session.state).toBe("finished");
+    expect(session.data.currentPath).toBeNull();
+    const saved = session.save();
+    expect(saved.currentPath).toBeNull();
+    expect(saved.scopes[""].left).toBe(true);
+    expect(saved.scopes.Start.left).toBeUndefined();
+  });
+
+  it("exposes the runtime state across completion, restore and replay", async () => {
+    const story = await makeStory("Root text.");
+    const session = story.session();
+    expectTypeOf<Pick<typeof session, "state">>().toEqualTypeOf<{ readonly state: StorySessionState }>();
+    expect(session.state).toBe("idle");
+
+    const gen = session.play(OPTIONS);
+    expect(session.state).toBe("idle");
+    await gen.next();
+    expect(session.state).toBe("playing");
+    await gen.next({ type: "continue" });
+    expect(session.state).toBe("finished");
+    expect(story.session(session.save()).state).toBe("idle");
+
+    const replay = session.play(OPTIONS);
+    await replay.next();
+    expect(session.state).toBe("playing");
+    await replay.return();
+    expect(session.state).toBe("idle");
   });
 
   it("throws when next() is called without a result", async () => {
@@ -118,6 +146,7 @@ Some content.
     await gen.next();
 
     await expect(gen.next()).rejects.toThrow(/StoryDecision/);
+    expect(session.state).toBe("idle");
   });
 
   it("throws when a second generator is started on a live session", async () => {
@@ -365,7 +394,7 @@ Some content.
 
     // Should have scope structure
     expect(parsed.scopes).toBeDefined();
-    expect(typeof parsed.currentPath).toBe("string");
+    expect(parsed.currentPath).toBeNull();
   });
 
   it("session(savedData) restores scope state", async () => {
@@ -722,6 +751,40 @@ Some content.
 // ---------------------------------------------------------------------------
 
 describe("scope writes in a play loop", () => {
+  it("shares the active view with plugins and keeps explicit path lookups independent", async () => {
+    const story = await makeStory(`
+# Parent {#parent}
+
+{{set :label="parent"}}
+
+## Child {#child}
+
+{{set :label="child"}}{{probe}}`);
+    const session = story.session();
+    const root = session.layeredScope();
+    expect(root.local).toBe(root.root);
+    root.local.label = "root";
+
+    const gen = session.play({
+      ...OPTIONS,
+      helpers: {
+        probe({ scope }) {
+          const view = session.layeredScope();
+          expect(view.context(false)).toBe(scope);
+          expect(view.values("label")).toEqual(["root", "parent", "child"]);
+          expect(session.layeredScope(["parent"]).local.label).toBe("parent");
+          expect(session.layeredScope()).toBe(view);
+          return undefined;
+        },
+      },
+    });
+    await gen.next();
+    await gen.next({ type: "continue" });
+    await gen.next({ type: "continue" });
+    expect(session.layeredScope().local.label).toBe("child");
+    await gen.return();
+  });
+
   it("keeps new keys across chapters and save/load while respecting nearer declarations", async () => {
     const story = await makeStory(`\
 # Chapter {#chapter}

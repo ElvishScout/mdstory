@@ -6,7 +6,10 @@ import type { RenderOptions, RenderResult } from "./renderer.js";
 import type { HookParam } from "./section.js";
 import { isDangerousKey, unwrap, wrap, type TemplateData } from "../utils/index.js";
 
-/** Mutable state of a play session. */
+/** Runtime state of the session's play loop. */
+export type StorySessionState = "idle" | "playing" | "finished";
+
+/** Mutable scope layers and position of a play session. */
 export interface StorySessionData {
   /**
    * Scope layers keyed by dot-separated section path. The root layer (`""`)
@@ -268,7 +271,8 @@ function refuseWrite(action: string, prop?: PropertyKey): never {
  * that owns the key. New keys default to the session's root layer, which
  * always exists.
  *
- * The access methods take `deep: false` to touch the leaf layer only.
+ * Pass `deep: false` to get, set, has or delete to touch the local layer only.
+ * The root and local accessors expose the live scope objects directly.
  */
 export class LayeredScopeView {
   /** Path of the section this view belongs to (root is `[]`). */
@@ -291,6 +295,16 @@ export class LayeredScopeView {
     this.cachedReadOnly = null;
   }
 
+  /** The current section's own scope. At the root this is the same object as `root`. */
+  get local(): Scope {
+    return this.layers[this.layers.length - 1];
+  }
+
+  /** The session's root scope, shared by all sections in this session. */
+  get root(): Scope {
+    return this.layers[0];
+  }
+
   /**
    * The layer that owns `key` — the nearest one from the leaf upward, or the
    * leaf layer alone when `deep` is `false` — or `null` when no layer owns it.
@@ -299,12 +313,12 @@ export class LayeredScopeView {
     if (isDangerousKey(key)) {
       return null;
     }
+    if (!deep) {
+      return hasOwn(this.local, key) ? this.local : null;
+    }
     for (let i = this.layers.length - 1; i >= 0; i--) {
       if (hasOwn(this.layers[i], key)) {
         return this.layers[i];
-      }
-      if (!deep) {
-        break;
       }
     }
     return null;
@@ -321,7 +335,7 @@ export class LayeredScopeView {
     if (isDangerousKey(key)) {
       return;
     }
-    const layer = deep ? (this.ownerLayer(key) ?? this.layers[0]) : this.layers[this.layers.length - 1];
+    const layer = deep ? (this.ownerLayer(key) ?? this.root) : this.local;
     layer[key] = value;
   }
 
@@ -336,6 +350,23 @@ export class LayeredScopeView {
     if (layer !== null) {
       delete layer[key];
     }
+  }
+
+  /**
+   * Collect every layer's own value for `key`, from root to local, including shadowed values.
+   * Skip missing keys and assets. An explicit `undefined` still occupies a place in the result.
+   */
+  values<T = unknown>(key: string): T[] {
+    if (isDangerousKey(key)) {
+      return [];
+    }
+    const values: T[] = [];
+    for (const layer of this.layers) {
+      if (hasOwn(layer, key)) {
+        values.push(layer[key]);
+      }
+    }
+    return values;
   }
 
   /** Union of the keys of every layer. */
@@ -486,8 +517,13 @@ export class StorySession<T extends readonly Plugin[] = []> {
   data: StorySessionData;
   /** Host-provided environment shared by all hooks and helpers during the current play loop (empty when idle; not saved). */
   env: Env & StoryPluginEnv<T>;
-  /** Whether a play generator is currently live on this session. */
-  private playing: boolean;
+  /**
+   * New and restored sessions start idle. The first next() starts playback.
+   * Normal completion sets "finished". Early return or failure restores "idle".
+   */
+  readonly state: StorySessionState = "idle";
+  /** Shared with plugins while the section's hooks and template are running. */
+  private activeView?: LayeredScopeView;
   /**
    * The last coherent decision point: scope layers before the section on screen
    * rendered, plus its path. Retained while the play loop advances or stops, so
@@ -503,7 +539,6 @@ export class StorySession<T extends readonly Plugin[] = []> {
   constructor(story: Story<T>, data?: StorySessionData) {
     this.story = story;
     this.env = {} as Env & StoryPluginEnv<T>;
-    this.playing = false;
     this.snapshot = null;
 
     if (data !== undefined) {
@@ -538,32 +573,44 @@ export class StorySession<T extends readonly Plugin[] = []> {
     return new StorySession(story, unwrap(structuredClone(savedData)));
   }
 
+  /** Live views and save checkpoints follow the same root-to-section path. */
+  private *scopeEntries(path: string[]): Generator<[string, Scope]> {
+    const { scopes } = this.data;
+    for (let depth = 0; depth <= path.length; depth++) {
+      const key = pathToKey(path.slice(0, depth));
+      if (hasOwn(scopes, key)) {
+        yield [key, scopes[key]];
+      }
+    }
+  }
+
   /** Deep-clones the scope layers visible along `path` before its template renders. */
   private snapshotScopesAlong(path: string[]): Record<string, Scope> {
     const snapshot: Record<string, Scope> = {};
-    const keys = [""];
-    for (let depth = 1; depth <= path.length; depth++) {
-      keys.push(pathToKey(path.slice(0, depth)));
-    }
-    for (const key of keys) {
-      if (hasOwn(this.data.scopes, key)) {
-        snapshot[key] = unwrap(wrap(this.data.scopes[key])) as Scope;
-      }
+    for (const [key, layer] of this.scopeEntries(path)) {
+      snapshot[key] = unwrap(wrap(layer)) as Scope;
     }
     return snapshot;
   }
 
-  /** Builds the layered scope view for `path`: the root layer, then every existing section layer below it. */
-  private layeredScope(path: string[]): LayeredScopeView {
-    const layers: Scope[] = [this.data.scopes[""]];
-    for (let depth = 1; depth <= path.length; depth++) {
-      const key = pathToKey(path.slice(0, depth));
-      const layer = hasOwn(this.data.scopes, key) ? this.data.scopes[key] : undefined;
-      if (layer) {
-        layers.push(layer);
-      }
+  /**
+   * View over the existing layers of a section, defaulting to the current section
+   * or the root when no section is active. A captured view retains its layers across re-entry.
+   */
+  layeredScope(path?: string[]): LayeredScopeView {
+    const { scopes, currentPath } = this.data;
+    const current = scopes[currentPath ?? ""];
+    // Re-entry replaces the local layer even if the path is unchanged.
+    if (!path && this.activeView && this.activeView.local === current) {
+      return this.activeView;
     }
-    return new LayeredScopeView(path, layers, this.story.assets);
+    path ??= keyToPath(currentPath ?? "");
+    const layers = Array.from(this.scopeEntries(path), ([, layer]) => layer);
+    const view = new LayeredScopeView(path, layers, this.story.assets);
+    if (this.state === "playing" && pathToKey(path) === currentPath) {
+      this.activeView = view;
+    }
+    return view;
   }
 
   /** Resolves a user-supplied target into a concrete path from root. */
@@ -664,9 +711,7 @@ export class StorySession<T extends readonly Plugin[] = []> {
       const result = await this.invokeHook(view, section.module.data, {});
       if (result) {
         for (const [key, value] of Object.entries(result)) {
-          if (!isDangerousKey(key)) {
-            this.data.scopes[pathKey][key] = value;
-          }
+          view.set(key, value, false);
         }
       }
     }
@@ -730,12 +775,13 @@ export class StorySession<T extends readonly Plugin[] = []> {
    * clean slate create a fresh session.
    */
   private async *runLoop<E extends Env>(
+    this: StorySession<T> & { state: StorySessionState },
     options: PlayOptions<E, StoryPluginEnv<T>>,
   ): AsyncGenerator<StoryStep, void, StoryDecision> {
-    if (this.playing) {
+    if (this.state === "playing") {
       throw new Error("This session is already being played — return() the running generator first.");
     }
-    this.playing = true;
+    this.state = "playing";
     this.env = (options.env ?? {}) as Env & StoryPluginEnv<T>;
 
     try {
@@ -800,11 +846,16 @@ export class StorySession<T extends readonly Plugin[] = []> {
         currentPath = nextPath;
       }
       // The story ended normally: save() falls back to the final live state.
+      this.data.currentPath = null;
       this.snapshot = null;
+      this.state = "finished";
     } finally {
       // The loop is over: hooks must not keep reaching the host environment.
       this.env = {} as Env & StoryPluginEnv<T>;
-      this.playing = false;
+      this.activeView = undefined;
+      if (this.state === "playing") {
+        this.state = "idle";
+      }
     }
   }
 

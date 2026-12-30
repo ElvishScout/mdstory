@@ -1,4 +1,4 @@
-import type { Asset } from "../../core/index.js";
+import type { Asset, LayeredScopeView } from "../../core/index.js";
 import { isDangerousKey } from "../../utils/index.js";
 import type { BackgroundOptions, SpriteMoveOptions, SpriteOptions, StageAction } from "./types.js";
 
@@ -33,11 +33,6 @@ interface Layer {
   sprites?: Map<string, Patch>;
 }
 
-export interface StageScope {
-  $stage?: Layer;
-  $presets?: Record<string, StageAction[]>;
-}
-
 export type ReplayAction = Exclude<StageAction, { type: "stage" }>;
 
 function renderSprite(
@@ -56,17 +51,14 @@ function renderSprite(
 
 /** Resolved view of one active path. Only the sparse layers are used to build the next view. */
 export class Stage {
-  private owner?: StageScope;
   private background: Asset | null = null;
   private readonly sprites = new Map<string, SpriteOptions>();
 
-  constructor(private readonly path: StageScope[] = []) {
-    for (const scope of path) {
-      const layer = scope.$stage;
+  constructor(layers: Layer[] = []) {
+    for (const layer of layers) {
       if (!layer) {
         continue;
       }
-      this.owner = scope;
       if (layer.isolated) {
         this.background = null;
         this.sprites.clear();
@@ -97,8 +89,8 @@ export class Stage {
   }
 
   /** Rebuild on a path or layer change and emit only the visible differences. */
-  enter(path: StageScope[], out: ReplayAction[], options?: BackgroundOptions): Stage {
-    const stage = new Stage(path);
+  enter(view: LayeredScopeView | null, out: ReplayAction[], options?: BackgroundOptions): Stage {
+    const stage = new Stage(view?.values<Layer>("$stage"));
     if (stage.background?.url !== this.background?.url) {
       out.push({ type: "background", asset: stage.background && { ...stage.background }, options });
     }
@@ -124,19 +116,18 @@ export class Stage {
   }
 
   /** Project one action into its layer before any host call is made. */
-  apply(action: StageAction, out: ReplayAction[]): Stage {
+  apply(view: LayeredScopeView, action: StageAction, out: ReplayAction[]): Stage {
     if (action.type === "wait") {
       out.push(action);
       return this;
     }
     if (action.type === "stage") {
-      this.path[this.path.length - 1].$stage = action.isolated ? { isolated: true } : {};
-      return this.enter(this.path, out);
+      view.local.$stage = action.isolated ? { isolated: true } : {};
+      return this.enter(view, out);
     }
 
     // The implicit owner is always the story root, even for a deeply nested first action.
-    const owner = this.owner ?? this.path[0];
-    const layer = (owner.$stage ??= {});
+    const layer: Layer = view.get("$stage") ?? (view.root.$stage ??= {});
     if (action.type === "background") {
       this.background = action.asset;
       layer.background = action.asset;
@@ -158,7 +149,7 @@ export class Stage {
     patches.set(name, patch && { ...patches.get(name), ...patch });
     if (action.type === "moveSprite" && !previous?.show && action.options.show) {
       // Re-showing a lower sprite can require re-creating the sprites above it.
-      return this.enter(this.path, out);
+      return this.enter(view, out);
     }
 
     const next = this.updateSprite(name, patch);

@@ -42,12 +42,11 @@ export function stagePlugin(): StagePlugin {
             await stageManager.start();
             let step = await generator.next();
             while (!step.done) {
-              stageManager.commitStep(step.value.path);
+              stageManager.commitStep();
               const decision = yield step.value;
               await stageManager.abortPending();
               step = await generator.next(decision);
             }
-            stageManager.commitStep(null);
             await stageManager.flush();
             return step.value;
           } finally {

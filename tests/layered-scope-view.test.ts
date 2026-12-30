@@ -97,6 +97,40 @@ describe("LayeredScopeView context", () => {
 });
 
 describe("LayeredScopeView access methods", () => {
+  it("exposes live root and local layers independently of cascading reads", () => {
+    const { view, root, leaf } = makeView();
+    expect(view.root).toBe(root);
+    expect(view.local).toBe(leaf);
+    expect(view.local.name).toBeUndefined();
+
+    view.local.name = "shadow";
+    view.root.name = "updated";
+    expect(view.get("name")).toBe("shadow");
+    expect(view.values("name")).toEqual(["updated", "shadow"]);
+    view.delete("name", false);
+    expect(view.get("name")).toBe("updated");
+    expect(view.values("name")).toEqual(["updated"]);
+  });
+
+  it("uses a single layer for root and local in the root section", () => {
+    const view = new LayeredScopeView([], [{}]);
+    expect(view.local).toBe(view.root);
+    view.local.count = 1;
+    expect(view.values("count")).toEqual([1]);
+  });
+
+  it("collects own values from root to local, skipping missing layers, prototypes and assets", () => {
+    const root = { key: 0 };
+    const inherited = Object.create({ key: "inherited" });
+    const layers = [root, {}, inherited, { key: undefined }, { key: null }, { key: 0 }];
+    const view = new LayeredScopeView(["a", "b", "c", "d", "e"], layers, { key: "asset", bg: "image" });
+
+    expect(view.values("key")).toStrictEqual([0, undefined, null, 0]);
+    expect(view.values("bg")).toEqual([]);
+    expect(view.values("missing")).toEqual([]);
+    expect(view.values("toString")).toEqual([]);
+  });
+
   it("respects an undefined owner, creates plain keys at the root and explicit locals at the leaf", () => {
     const root = { count: 10 };
     const parent = { count: undefined };
@@ -181,6 +215,9 @@ describe("LayeredScopeView access methods", () => {
     // A restored or malformed layer may already own the key; reads and copies still filter it.
     const malformed = JSON.parse('{"__proto__":{"polluted":true},"constructor":"x","prototype":"y","safe":1}');
     const filtered = new LayeredScopeView([], [malformed]);
+    for (const key of ["__proto__", "constructor", "prototype"]) {
+      expect(filtered.values(key)).toEqual([]);
+    }
     expect(filtered.keys()).toEqual(["safe"]);
     expect(filtered.flat()).toEqual({ safe: 1 });
     expect(filtered.get("safe")).toBe(1);

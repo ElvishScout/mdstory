@@ -42,7 +42,8 @@ export class Playback {
     if (!actions.length || this.stopped) {
       return;
     }
-    const controller = new AbortController();
+    // A flush can append a path change while an earlier batch is still waiting.
+    const controller = this.pending?.controller ?? new AbortController();
     const fail = (reason: unknown) => {
       this.failure ??= { reason };
       this.pending?.controller.abort();
@@ -64,7 +65,8 @@ export class Playback {
         }
       }
     };
-    this.pending = { controller, done: run().catch(fail) };
+    const done = this.pending ? this.pending.done.then(run) : run();
+    this.pending = { controller, done: done.catch(fail) };
   }
 
   /** A page turn skips all waits. A stop also discards undispatched actions. */

@@ -11,7 +11,7 @@ import {
 
 const delay = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
 
-async function makeStory(body: string) {
+async function makeBaseStory(body: string) {
   const source = `---
 assets:
   dawn: "https://example.com/dawn.png"
@@ -19,9 +19,13 @@ assets:
   memory: "https://example.com/memory.png"
 ---
 ${body}`;
-  const story = await fromCompiled(
+  return fromCompiled(
     compileStory(await parseStorySource(source, { base: "/test/story.md" }), { format: "html" }),
   );
+}
+
+async function makeStory(body: string) {
+  const story = await makeBaseStory(body);
   return story.use(stagePlugin());
 }
 
@@ -801,6 +805,35 @@ scene text`);
     expect(calls).toEqual(["start", "stop"]);
   });
 
+  it("replays the last leave hook through its wait before clearing the stage and stopping", async () => {
+    const { calls } = await play(`
+# Scene {#scene}
+
+{{stage}}
+{{background dawn}}
+
+<script>
+export default {
+  onLeave(_param, { stageManager }) {
+    stageManager.background(this.night);
+    stageManager.wait(1);
+    stageManager.createSprite("last", { asset: this.memory });
+  },
+};
+</script>
+
+scene text`);
+    expect(calls.map(({ method, args }) => [method, args[0]])).toEqual([
+      ["start", undefined],
+      ["background", "https://example.com/dawn.png"],
+      ["background", "https://example.com/night.png"],
+      ["createSprite", "last"],
+      ["background", null],
+      ["deleteSprite", "last"],
+      ["stop", undefined],
+    ]);
+  });
+
   it("runs onLeave hook actions before the next section's helpers", async () => {
     const { calls } = await play(`\
 # Outer {#outer}
@@ -840,6 +873,71 @@ other text`);
       "https://example.com/night.png",
       null,
     ]);
+  });
+
+  it("keeps a leave action on the old view when the same section is entered again", async () => {
+    const story = await makeStory(`
+# Scene {#scene}
+
+{{stage}}
+{{background dawn}}
+
+<script>
+export default {
+  onLeave(_param, env) {
+    env.stageManager.background(this.memory);
+  },
+};
+</script>
+
+scene text`);
+    const session = story.session();
+    const { adapter, calls } = createMockAdapter();
+    const gen = session.play({ adapter: "html", stageAdapter: adapter });
+    await gen.next();
+    await gen.next({ type: "continue" });
+    const first = session.layeredScope();
+    await gen.next({ type: "continue", data: { target: "scene" } });
+    const second = session.layeredScope();
+
+    expect(first.local).not.toBe(second.local);
+    expect(first.root).toBe(second.root);
+    expect(first.local.$stage.background.url).toContain("memory.png");
+    expect(second.local.$stage.background.url).toContain("dawn.png");
+    expect(calls.filter((call) => call.method === "background").map((call) => call.args[0])).toEqual([
+      "https://example.com/dawn.png",
+      "https://example.com/memory.png",
+      null,
+      "https://example.com/dawn.png",
+    ]);
+    await gen.return();
+  });
+
+  it("resolves each preset by name from the nearest layer that defines it", async () => {
+    const { calls } = await play(`
+{{#preset "sky"}}{{background dawn}}{{/preset}}
+{{#preset "cast"}}{{sprite "hero" memory}}{{/preset}}
+
+# Chapter {#chapter}
+
+{{#preset "sky"}}{{background night}}{{/preset}}
+
+## Scene {#scene}
+
+{{#preset "local" use="cast"}}{{move "hero" left=30}}{{/preset}}
+{{stage use="sky"}}
+{{stage use="local"}}
+
+# After {#after}
+
+{{stage use="sky"}}`);
+    expect(calls.filter((call) => call.method === "background").map((call) => call.args[0])).toEqual([
+      "https://example.com/night.png",
+      null,
+      "https://example.com/dawn.png",
+      null,
+    ]);
+    expect(calls).toContainEqual({ method: "moveSprite", args: ["hero", { left: 30 }] });
   });
 
   it("records preset actions and applies them only when the stage uses the preset", async () => {
@@ -1295,13 +1393,56 @@ second text`);
     expect(background?.args[0]).toBe(url);
   });
 
-  it("tracks sprites created through a standalone manager and cleans them up on stop", async () => {
+  it("syncs a path change on flush even when no helpers ran", async () => {
+    const story = await makeBaseStory("");
+    const session = story.session();
+    const gen = session.play({ adapter: "html" });
+    await gen.next();
+    const { adapter, calls } = createMockAdapter();
+    const manager = new StageManager(session, adapter);
+    session.layeredScope().root.$stage = { background: { url: "https://example.com/dawn.png" } };
+
+    await manager.start();
+    await gen.next({ type: "end" });
+    await manager.flush();
+    await manager.flush();
+
+    expect(calls.map(({ method, args }) => [method, args[0]])).toEqual([
+      ["start", undefined],
+      ["background", "https://example.com/dawn.png"],
+      ["background", null],
+    ]);
+    await manager.stop();
+  });
+
+  it("keeps a pending replay ahead of the path change committed by flush", async () => {
+    const story = await makeBaseStory("");
+    const session = story.session();
+    const gen = session.play({ adapter: "html" });
+    await gen.next();
+    const { adapter, calls } = createMockAdapter();
+    const manager = new StageManager(session, adapter);
+    manager.wait(1);
+    manager.background({ url: "https://example.com/dawn.png" });
+    manager.commitStep();
+
+    await gen.next({ type: "end" });
+    await manager.flush();
+    expect(calls.map(({ method, args }) => [method, args[0]])).toEqual([
+      ["background", "https://example.com/dawn.png"],
+      ["background", null],
+    ]);
+    await manager.stop();
+  });
+
+  it("keeps standalone sprites across flushes and cleans them up on stop", async () => {
     const story = await makeStory("");
     const { adapter, calls } = createMockAdapter();
     const manager = new StageManager(story.session(), adapter);
     await manager.start();
 
     manager.createSprite("hero", { asset: { url: "https://example.com/dawn.png" } });
+    await manager.flush();
     await manager.flush();
     expect(calls.map((call) => call.method)).toEqual(["start", "createSprite"]);
 

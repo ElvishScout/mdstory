@@ -1,7 +1,7 @@
-import type { Asset, StorySession } from "../../core/index.js";
+import type { Asset, LayeredScopeView, StorySession } from "../../core/index.js";
 import { isDangerousKey } from "../../utils/index.js";
 import { Playback } from "./replay.js";
-import { Stage, spriteOptions, type ReplayAction, type StageScope } from "./state.js";
+import { Stage, spriteOptions, type ReplayAction } from "./state.js";
 import type {
   BackgroundOptions,
   PresetOptions,
@@ -22,8 +22,10 @@ function checkName(kind: string, name: string) {
   }
 }
 
+type Presets = Record<string, StageAction[]>;
+
 interface Batch {
-  path: StageScope[];
+  view: LayeredScopeView;
   actions: StageAction[];
 }
 
@@ -43,35 +45,14 @@ export class StageManager {
     this.playback = new Playback(adapter);
   }
 
-  private get key() {
-    return this.session.data.currentPath ?? "";
-  }
-
-  private scope(key: string): StageScope {
-    checkName("Scope layer", key);
-    const { scopes } = this.session.data;
-    if (!hasOwn(scopes, key)) {
-      scopes[key] = {};
-    }
-    return scopes[key];
-  }
-
-  private path(key: string | null): StageScope[] {
-    if (key === null) {
-      return [];
-    }
-    const parts = key ? key.split(".") : [];
-    const keys = ["", ...parts.map((_, i) => parts.slice(0, i + 1).join("."))];
-    return keys.map((key) => this.scope(key));
-  }
-
   // Scope identity distinguishes a leave hook from a fresh visit to the same path.
-  private batch(key: string | null): Batch {
+  private batch(): Batch {
+    const view = this.session.layeredScope();
     const last = this.batches[this.batches.length - 1];
-    if (last && key !== null && last.path[last.path.length - 1] === this.scope(key)) {
+    if (last?.view.local === view.local) {
       return last;
     }
-    const batch = { path: this.path(key), actions: [] };
+    const batch = { view, actions: [] };
     this.batches.push(batch);
     return batch;
   }
@@ -80,14 +61,14 @@ export class StageManager {
     if ("name" in action) {
       checkName("Sprite", action.name);
     }
-    const actions = this.recording ?? this.batch(this.key).actions;
+    const actions = this.recording ?? this.batch().actions;
     actions.push(action);
   }
 
   private resolvePreset(name: string): StageAction[] {
     checkName("Preset", name);
-    for (const scope of this.path(this.key).reverse()) {
-      const presets = scope.$presets;
+    const layers = this.session.layeredScope().values<Presets>("$presets");
+    for (const presets of layers.reverse()) {
       if (presets && hasOwn(presets, name)) {
         return structuredClone(presets[name]);
       }
@@ -107,7 +88,7 @@ export class StageManager {
     if (use !== undefined && typeof use !== "string") {
       throw new Error("{{preset}} use must be a string");
     }
-    const presets = (this.scope(this.key).$presets ??= {});
+    const presets: Presets = (this.session.layeredScope().local.$presets ??= {});
     if (use !== undefined) {
       presets[name] = this.resolvePreset(use);
     } else if (!hasOwn(presets, name)) {
@@ -173,24 +154,36 @@ export class StageManager {
     }
     this.started = true;
     await this.adapter.start?.();
-    const path = this.path(this.session.data.currentPath);
+    if (this.session.data.currentPath === null) {
+      return;
+    }
     const replay: ReplayAction[] = [];
-    this.stageView = this.stageView.enter(path, replay, { transition: "none" });
+    this.stageView = this.stageView.enter(this.session.layeredScope(), replay, { transition: "none" });
     this.playback.start(replay);
     await this.playback.settle(false);
   }
 
-  /** Project leave hooks and the newly rendered section before dispatching any effects. */
-  commitStep(path: string[] | null): void {
-    this.batch(path?.join(".") ?? null);
+  /** Project leave hooks and the current section before dispatching any effects. */
+  commitStep(): void {
+    const finished = this.session.state === "finished";
+    if (!finished) {
+      // A section change can affect the stage even without stage helpers.
+      this.batch();
+    }
+
     const replay: ReplayAction[] = [];
-    for (const batch of this.batches) {
-      this.stageView = this.stageView.enter(batch.path, replay);
-      for (const action of batch.actions) {
-        this.stageView = this.stageView.apply(action, replay);
+    for (const { view, actions } of this.batches) {
+      this.stageView = this.stageView.enter(view, replay);
+      for (const action of actions) {
+        this.stageView = this.stageView.apply(view, action, replay);
       }
     }
     this.batches = [];
+
+    if (finished) {
+      // The last leave hooks run before all layers exit.
+      this.stageView = this.stageView.enter(null, replay);
+    }
     this.playback.start(replay);
   }
 
@@ -199,11 +192,9 @@ export class StageManager {
     return this.playback.settle(true);
   }
 
-  /** Commit standalone calls and let waits finish normally. */
+  /** Sync with the session even when no helpers ran, then let waits finish normally. */
   flush(): Promise<void> {
-    if (this.batches.length) {
-      this.commitStep(this.key ? this.key.split(".") : []);
-    }
+    this.commitStep();
     return this.playback.settle(false);
   }
 
